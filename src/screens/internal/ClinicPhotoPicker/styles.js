@@ -1,0 +1,172 @@
+import { StyleSheet, Dimensions } from 'react-native';
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+export const CARD_WIDTH = SCREEN_WIDTH * 0.74;
+
+export const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#E2D4C3',
+  },
+  headerContainer: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 4,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  selectText: {
+    fontSize: 18,
+    fontWeight: '400',
+    color: '#FFFFFF',
+    marginBottom: 2,
+  },
+  uploadTitle: {
+    fontSize: 34,
+    fontWeight: '700',
+    color: '#2B2521',
+    letterSpacing: 0.2,
+  },
+  uploadTextBtn: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#2B2521',
+    paddingBottom: 8,
+  },
+  dotsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  activeDot: {
+    width: 24,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#2B2521',
+    marginRight: 6,
+  },
+  inactiveDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#B5A695',
+    marginRight: 6,
+  },
+  carouselWrapper: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  listContent: {
+    paddingLeft: 20,
+    paddingRight: 40,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    padding: 14,
+    width: CARD_WIDTH,
+    height: SCREEN_HEIGHT > 700 ? 450 : 380,
+    marginRight: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 4,
+    justifyContent: 'space-between',
+  },
+  subCard: {
+    height: '75%',
+    width: '100%',
+    borderRadius: 20,
+    backgroundColor: '#FAF5EE',
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 20,
+  },
+  placeholderImageStyle: {
+    width: '90%',
+    height: '90%',
+  },
+  imageStyle: {
+    height: '65%',
+    width: '65%',
+  },
+  cardBottomRow: {
+    height: '22%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#2B2521',
+    lineHeight: 22,
+    flex: 1,
+    marginRight: 8,
+  },
+  cameraBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#38322E',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  cameraIcon: {
+    width: 20,
+    height: 20,
+    tintColor: '#FFFFFF',
+  },
+  footerWrapper: {
+    paddingVertical: 16,
+  },
+  footerNavContent: {
+    paddingHorizontal: 20,
+  },
+  footerItemContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 18,
+  },
+  circle: {
+    height: 5,
+    width: 5,
+    borderRadius: 2.5,
+    marginRight: 5,
+  },
+  footerText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  submitBtn: {
+    backgroundColor: '#38322E',
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 20,
+    marginBottom: 10,
+  },
+  submitBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+});
