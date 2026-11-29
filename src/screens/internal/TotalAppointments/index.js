@@ -14,6 +14,7 @@ import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId } from "../../../utils/clinicHelper";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
 import { appColors } from "../../../utils/appColors";
@@ -141,7 +142,7 @@ const TotalAppointments = ({ navigation }) => {
       if (match) {
         year = parseInt(match[1], 10);
       } else {
-        year = 2026;
+        year = new Date().getFullYear();
       }
     }
 
@@ -151,9 +152,10 @@ const TotalAppointments = ({ navigation }) => {
   const fetchAppointmentsHistory = async () => {
     try {
       setIsLoading(true);
-      const clinicId = await AppStorage.getSelectedClinicId();
+      const clinicId = await resolveClinicId();
+      if (!clinicId) setDateOfJoining("-");
       if (clinicId) {
-        const res = await getApiMethod(`/dashboard/appointments-history?clinicId=${clinicId}`);
+        const res = await getApiMethod(`/dashboard/appointments-history?clinicId=${encodeURIComponent(clinicId)}`);
         console.log("Appointments History API Response:", res);
 
         let data = res?.data || res;
@@ -175,7 +177,7 @@ const TotalAppointments = ({ navigation }) => {
             setDateOfJoining(doj); // fallback to raw if not valid
           }
         } else {
-          setDateOfJoining("23 Wed, Jan 25"); // fallback
+          setDateOfJoining("-");
         }
 
         let rawHistory = [];
@@ -361,7 +363,7 @@ const TotalAppointments = ({ navigation }) => {
 
     if (isExpanding) {
       try {
-        const clinicId = await AppStorage.getSelectedClinicId();
+        const clinicId = await resolveClinicId();
         if (clinicId) {
           const { monthNum, year } = getMonthAndYear(item);
           const apiUrl = `/dashboard/appointments-detail/${monthNum}/${year}?clinicId=${clinicId}`;
@@ -668,7 +670,7 @@ const TotalAppointments = ({ navigation }) => {
         {isAnyMonthExpanded ? (
           <View style={[styles.dateFilterContainer, { borderBottomColor: theme.border }]}>
             <TouchableOpacity style={[styles.dateSelector, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-              <Text style={[styles.dateText, { color: theme.textSecondary }]}>{localizeDateString(Object.keys(expandedMonths).find(k => expandedMonths[k] === true) || "December, 26", t)}</Text>
+              <Text style={[styles.dateText, { color: theme.textSecondary }]}>{localizeDateString(Object.keys(expandedMonths).find(k => expandedMonths[k] === true) || "", t)}</Text>
               <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted }]} />
             </TouchableOpacity>
             <View style={styles.filterButtons}>
@@ -684,7 +686,7 @@ const TotalAppointments = ({ navigation }) => {
                 onPress={() => setSortOrder(prev => prev === "asc" ? "desc" : "asc")}
               >
                 <Text style={[styles.filterButtonText, { color: theme.textSecondary }]}>{t("translation.sort") || "Sort"}</Text>
-                <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted, transform: [{ rotate: sortOrder === "asc" ? "180deg" : "0deg" }] }]} />
+                <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted, transform: [{ rotate: sortOrder === "asc" ? "-90deg" : "90deg" }] }]} />
               </TouchableOpacity>
             </View>
           </View>
@@ -760,6 +762,7 @@ const TotalAppointments = ({ navigation }) => {
                   {/* Filters */}
                   {showPillFilters && (
                     <View style={styles.filterContainer}>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollContent}>
                       <View style={[styles.filterBar, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
                         {filters.map((filter) => (
                           <TouchableOpacity
@@ -782,6 +785,7 @@ const TotalAppointments = ({ navigation }) => {
                         </TouchableOpacity>
                       ))}
                     </View>
+                      </ScrollView>
                   </View>
                   )}
 
@@ -858,9 +862,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
     backgroundColor: appColors.brown,
   },
   backButton: {
@@ -873,11 +877,10 @@ const styles = StyleSheet.create({
     tintColor: "#FFFFFF",
   },
   headerTitle: {
-    fontSize: textScale(22),
+    fontSize: textScale(20),
     fontWeight: "600",
     color: "#FFFFFF",
     flex: 1,
-    marginLeft: 4,
   },
   infoButton: {
     padding: 4,
@@ -1034,6 +1037,11 @@ const styles = StyleSheet.create({
   filterContainer: {
     alignItems: "center",
     marginBottom: 20,
+  },
+  filterScrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: 4,
   },
   filterBar: {
     flexDirection: "row",

@@ -77,9 +77,12 @@ const TabNavigator = () => {
           elevation: 8,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "600",
           marginTop: 2,
+        },
+        tabBarItemStyle: {
+          paddingHorizontal: 0,
         },
       }}
       initialRouteName="Home"

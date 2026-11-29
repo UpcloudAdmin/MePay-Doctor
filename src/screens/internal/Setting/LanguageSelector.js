@@ -28,6 +28,24 @@ const LanguageSelector = ({ navigation }) => {
   const effectiveHeaderColor = headerColor || getTimeBasedHeaderColor();
   const [appVersion, setAppVersion] = useState("v 1.0");
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const isJustDark = colorScheme === "justDark";
+
+  // Palette follows the app theme: brown accent (same family as the header)
+  // and the same content backgrounds as the Settings screen.
+  const palette = {
+    // Light mode reuses the live header color; on dark backgrounds the night
+    // header color is too dark to read, so use the app brown instead.
+    accent: isDark ? appColors.brown : effectiveHeaderColor,
+    screenBg: isJustDark ? "#09090B" : isDark ? "#0F172A" : "#F8FAFC",
+    cardBg: isJustDark ? "#18181B" : isDark ? "#1E293B" : "#FFFFFF",
+    cardBgSelected: isDark ? "rgba(139, 113, 86, 0.22)" : "#F6EFE8",
+    cardBorder: isJustDark ? "#27272A" : isDark ? "#334155" : "#E7E0D8",
+    badgeBg: isJustDark ? "#27272A" : isDark ? "#334155" : "#F3EEE9",
+    badgeText: isDark ? "#E5DCD3" : appColors.specialityColor,
+    title: isDark ? "#F8FAFC" : appColors.black,
+    subtitle: isDark ? "#A8A29E" : "#7A6F66",
+    radioBorder: isDark ? "#6B625B" : "#D5CABF",
+  };
 
   useEffect(() => {
     const fetchAppVersion = async () => {
@@ -52,7 +70,7 @@ const LanguageSelector = ({ navigation }) => {
       <View
         style={{
           flex: 1,
-          backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+          backgroundColor: palette.screenBg,
         }}
       >
         {/* Top overscroll bounce background container matching header color */}
@@ -119,7 +137,7 @@ const LanguageSelector = ({ navigation }) => {
             style={{
               fontSize: textScale(14),
               fontWeight: "600",
-              color: isDark ? "#94A3B8" : "#64748B",
+              color: palette.subtitle,
               marginBottom: 16,
               letterSpacing: 0.5,
               textTransform: "uppercase",
@@ -144,17 +162,11 @@ const LanguageSelector = ({ navigation }) => {
                   styles.languageCard,
                   {
                     backgroundColor: isSelected
-                      ? isDark
-                        ? "#1E293B"
-                        : "#F0F7FF"
-                      : isDark
-                      ? "#1E293B"
-                      : "#FFFFFF",
+                      ? palette.cardBgSelected
+                      : palette.cardBg,
                     borderColor: isSelected
-                      ? "#0A84FF"
-                      : isDark
-                      ? "#334155"
-                      : "#E2E8F0",
+                      ? palette.accent
+                      : palette.cardBorder,
                   },
                 ]}
               >
@@ -165,10 +177,8 @@ const LanguageSelector = ({ navigation }) => {
                       styles.badgeCircle,
                       {
                         backgroundColor: isSelected
-                          ? "#0A84FF"
-                          : isDark
-                          ? "#334155"
-                          : "#F1F5F9",
+                          ? palette.accent
+                          : palette.badgeBg,
                       },
                     ]}
                   >
@@ -176,11 +186,7 @@ const LanguageSelector = ({ navigation }) => {
                       style={{
                         fontSize: textScale(16),
                         fontWeight: "700",
-                        color: isSelected
-                          ? "#FFFFFF"
-                          : isDark
-                          ? "#CBD5E1"
-                          : "#475569",
+                        color: isSelected ? "#FFFFFF" : palette.badgeText,
                       }}
                     >
                       {meta.badge}
@@ -193,7 +199,7 @@ const LanguageSelector = ({ navigation }) => {
                       style={{
                         fontSize: textScale(17),
                         fontWeight: isSelected ? "700" : "600",
-                        color: isDark ? "#F8FAFC" : "#0F172A",
+                        color: palette.title,
                         marginBottom: 2,
                       }}
                     >
@@ -203,7 +209,7 @@ const LanguageSelector = ({ navigation }) => {
                       style={{
                         fontSize: textScale(13),
                         fontWeight: "500",
-                        color: isDark ? "#94A3B8" : "#64748B",
+                        color: palette.subtitle,
                       }}
                     >
                       {meta.subtitle}
@@ -217,11 +223,11 @@ const LanguageSelector = ({ navigation }) => {
                     styles.radioCircle,
                     {
                       borderColor: isSelected
-                        ? "#0A84FF"
-                        : isDark
-                        ? "#64748B"
-                        : "#CBD5E1",
-                      backgroundColor: isSelected ? "#0A84FF" : "transparent",
+                        ? palette.accent
+                        : palette.radioBorder,
+                      backgroundColor: isSelected
+                        ? palette.accent
+                        : "transparent",
                     },
                   ]}
                 >

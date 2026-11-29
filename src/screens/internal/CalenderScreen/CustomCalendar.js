@@ -7,6 +7,8 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Dimensions,
+  ScrollView,
 } from "react-native";
 
 import { Switch } from "react-native-paper";
@@ -24,7 +26,7 @@ import DeviceInfo from "react-native-device-info";
 import RBSheet from "react-native-raw-bottom-sheet";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import moment from "moment";
-import { ScrollView } from "react-native-gesture-handler";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import SessionModal from "../WorkingHoura/SessionModal";
 import DatePicker from "react-native-date-picker";
 import { moderateScale, textScale } from "../../../utils/responsiveStyle";
@@ -39,6 +41,7 @@ import ClinicWorking from "./ClinicWorking";
 import {
   getClinicNameHit,
   clearError,
+  clinicWorking,
 } from "../../../features/clinic/clinicSlice";
 import ChangeClinic from "./ChangeClinic";
 import CalendarView from "./CalendarView";
@@ -67,10 +70,14 @@ const CustomCalendar = ({ navigation }) => {
   const [addIndex, setAddIndex] = useState("");
   const [addedSessionData, setAddedSessionData] = useState([]);
   const [switchValue, setSwitchValue] = useState(false);
-  const [switchEmergency, setSwitchEmergency] = useState(false);
+  const [isEmergencyToday, setIsEmergencyToday] = useState(false);
+  const [emergencyLoading, setEmergencyLoading] = useState(false);
   const [addSwitchButton, setAddSwitchButton] = useState(false);
   const [isHoliDay, setIsHoliDay] = useState(false);
-  const [deviceName, setDeviceName] = useState("");
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight, width: screenWidth } = Dimensions.get("window");
+  const isCompactHeight = screenHeight <= 750;
+  const isWideScreen = screenWidth >= 600;
   const [isViewVisible, setIsViewVisible] = useState(false);
   const backgroundColor = headerColor || appColors.brown;
   const [currentMonth_, setCurrentMonth_] = useState("");
@@ -137,6 +144,24 @@ const CustomCalendar = ({ navigation }) => {
     return [];
   }, [getClinicData]);
 
+  const todayStr = useMemo(() => moment().format("YYYY-MM-DD"), []);
+
+  const selectedDateStr = useMemo(() => {
+    const yr = months?.year || new Date().getFullYear();
+    const mo = months?.month || (new Date().getMonth() + 1);
+    const dy = currentDate || new Date().getDate();
+    return moment(`${yr}-${mo}-${dy}`, "YYYY-M-D").format("YYYY-MM-DD");
+  }, [months?.year, months?.month, currentDate]);
+
+  const isToday = useMemo(() => {
+    return moment(selectedDateStr, "YYYY-MM-DD").isSame(moment(), "day");
+  }, [selectedDateStr]);
+
+  // Emergency is ONLY EVER active when today is selected and emergency is declared!
+  const switchEmergency = useMemo(() => {
+    return isToday && isEmergencyToday;
+  }, [isToday, isEmergencyToday]);
+
   // ─── 5. Callback Hooks ──────────────────────────────────────
   const fetchData = useCallback(async () => {
     let clinicId = await AppStorage.getSelectedClinicId();
@@ -150,19 +175,47 @@ const CustomCalendar = ({ navigation }) => {
   const handleSwitchChange = useCallback(
     (status) => {
       setSwitchValue(status);
-      if (status && isHoliDay) {
-        setDeclareHoliday("Declare Holiday");
-        refData?.current?.open();
-        setIsViewVisible(false);
-        setSwitchValue(false);
+
+      if (isToday && isEmergencyToday) {
+        if (!status) {
+          handleToggleEmergency(false);
+        } else {
+          refDataEmergency?.current?.open();
+        }
+        return;
       }
-      if (isHoliDay === undefined && status) {
+
+      if (!status) return;
+
+      if (isToday) {
+        Alert.alert(
+          "Declare Emergency",
+          "Declaring an emergency will pause all bookings and mark leaves for the day. Stop Emergency will resume normal operations.",
+          [
+            {
+              text: "No",
+              style: "cancel",
+              onPress: () => setSwitchValue(false),
+            },
+            {
+              text: "Yes",
+              onPress: () => {
+                handleDeclareEmergency();
+              },
+            },
+          ]
+        );
+        return;
+      }
+
+      if (declareHoliday === "Declare Working Day") {
         refAddSession?.current?.open();
-        setIsViewVisible(false);
-        setSwitchValue(false);
+      } else if (declareHoliday === "Declare Holiday") {
+        refData?.current?.open();
       }
+      setSwitchValue(false);
     },
-    [isHoliDay]
+    [isToday, isEmergencyToday, declareHoliday, handleDeclareEmergency, handleToggleEmergency]
   );
 
   // ─── 6. Effect Hooks ────────────────────────────────────────
@@ -184,7 +237,9 @@ const CustomCalendar = ({ navigation }) => {
       month: "short",
     });
     setCurrentMonth_(monthName);
-    setCurrentDate(currentDateObject.getDate());
+    const dayNum = currentDateObject.getDate();
+    setCurrentDate(dayNum);
+    setIsViewVisible(false);
   }, []);
 
   useEffect(() => {
@@ -237,15 +292,6 @@ const CustomCalendar = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
-    const fetchDeviceInfo = async () => {
-      const name = await DeviceInfo.getDeviceName();
-      setDeviceName(name);
-    };
-
-    fetchDeviceInfo();
-  }, []);
-
-  useEffect(() => {
     const setDefaultClinic = async () => {
       if (formattedClinicData && formattedClinicData.length > 0) {
         const defaultClinic = formattedClinicData.find(
@@ -286,14 +332,147 @@ const CustomCalendar = ({ navigation }) => {
     textSecondary: isDark ? "#CCCCCC" : "#333333",
   };
 
-  // ─── 6. Non-hook Helper Functions & Renderers ─────────────
+  // ─── 6. Sync Emergency Status for Today ──────────────────
+  useEffect(() => {
+    let isCancelled = false;
+
+    const checkEmergencyStatus = async () => {
+      try {
+        const clinicId =
+          (await AppStorage.getSelectedClinicId()) ||
+          clinicChangeItem?.id ||
+          clinicChangeItem?._id;
+
+        if (!clinicId) return;
+
+        // 1. Check AppStorage
+        const storedDate = await AppStorage.getKey(`EMERGENCY_${clinicId}`);
+        if (storedDate === todayStr) {
+          if (!isCancelled) setIsEmergencyToday(true);
+          return;
+        }
+
+        // 2. Check getMonthlycalData for today
+        if (getMonthlycalData?.data && Array.isArray(getMonthlycalData.data)) {
+          const todayFormatted = moment(todayStr, "YYYY-MM-DD").format("MM/DD/YYYY");
+          const todayItem = getMonthlycalData.data.find(
+            (item) => moment(item?.date).format("MM/DD/YYYY") === todayFormatted
+          );
+          const isEm = !!(
+            todayItem?.type === "Emergency" ||
+            todayItem?.type === "EmergencyDeclared" ||
+            todayItem?.dayType === "EmergencyDeclared" ||
+            (typeof todayItem?.event === "string" &&
+              todayItem.event.toLowerCase().includes("emergency")) ||
+            (typeof todayItem?.note === "string" &&
+              todayItem.note.toLowerCase().includes("emergency")) ||
+            todayItem?.isEmergency === true
+          );
+          if (!isCancelled) {
+            if (isEm) {
+              setIsEmergencyToday(true);
+              await AppStorage.saveKey(`EMERGENCY_${clinicId}`, todayStr);
+            } else if (storedDate && storedDate !== todayStr) {
+              await AppStorage.removeItemKey(`EMERGENCY_${clinicId}`);
+              setIsEmergencyToday(false);
+            }
+          }
+        }
+      } catch (e) {
+        console.log("Error checking emergency status:", e);
+      }
+    };
+
+    checkEmergencyStatus();
+    return () => {
+      isCancelled = true;
+    };
+  }, [todayStr, clinicChangeItem, getMonthlycalData]);
+
+  const handleSelectDay = useCallback(
+    (day) => {
+      if (!day || !day.day) return;
+
+      const dayNum = Number(day.day);
+      setCurrentDate(dayNum);
+
+      const yr = months?.year || new Date().getFullYear();
+      const mo = months?.month || (new Date().getMonth() + 1);
+      const padZero = (n) => String(n).padStart(2, "0");
+      const dateStr = `${yr}-${padZero(mo)}-${padZero(dayNum)}`;
+      const dayMoment = moment(dateStr, "YYYY-MM-DD").startOf("day");
+      const todayMoment = moment().startOf("day");
+      const dayOfWeekName = dayMoment.format("dddd");
+
+      const isCurrentDay = dayMoment.isSame(todayMoment);
+      const isPast = dayMoment.isBefore(todayMoment);
+
+      // Check clinic holidays
+      const rawClinicHolidays =
+        clinicChangeItem?.holidays || clinicDetails?.data?.holidays;
+      const clinicHolidaysList = Array.isArray(rawClinicHolidays)
+        ? rawClinicHolidays.map((d) => String(d).trim().toLowerCase())
+        : typeof rawClinicHolidays === "string"
+        ? rawClinicHolidays.split(",").map((d) => d.trim().toLowerCase())
+        : [];
+
+      const isClosedDay =
+        dayOfWeekName === "Thursday" ||
+        dayOfWeekName === "Saturday" ||
+        clinicHolidaysList.includes(dayOfWeekName.toLowerCase());
+
+      if (currentDate === dayNum) {
+        setIsViewVisible((prev) => !prev);
+      } else {
+        setIsViewVisible(true);
+      }
+
+      if (isCurrentDay && isEmergencyToday) {
+        setIsHoliDay(true);
+        setDeclareHoliday("Emergency Mode Activated");
+        setSwitchValue(true);
+      } else if (isCurrentDay) {
+        setIsHoliDay(true);
+        setDeclareHoliday("Declare Holiday");
+        setSwitchValue(false);
+      } else if (isPast) {
+        setIsHoliDay(false);
+        setDeclareHoliday("Past Date");
+        setSwitchValue(false);
+      } else if (isClosedDay) {
+        // Clinic is already closed on this day (Thursday, Saturday, or weekly holiday)
+        setIsHoliDay(false);
+        setDeclareHoliday("Declare Working Day");
+        setSwitchValue(false);
+      } else {
+        // Normal open working day (Sun, Mon, Tue, Wed, Fri) -> Doctor can declare Holiday!
+        setIsHoliDay(true);
+        setDeclareHoliday("Declare Holiday");
+        setSwitchValue(false);
+      }
+    },
+    [months?.year, months?.month, clinicChangeItem, clinicDetails, isEmergencyToday]
+  );
+
+  useEffect(() => {
+    if (isToday) {
+      if (isEmergencyToday) {
+        setDeclareHoliday("Emergency Mode Activated");
+        setSwitchValue(true);
+      } else {
+        setDeclareHoliday("Declare Holiday");
+        setSwitchValue(false);
+      }
+    }
+  }, [isEmergencyToday, isToday, selectedDateStr]);
+
   const toggleVisibility = (isHoliDay) => {
     setIsHoliDay(isHoliDay);
     setIsViewVisible(!isViewVisible);
     if (isHoliDay) {
       setDeclareHoliday("Declare Holiday");
     }
-    if (isHoliDay === undefined) {
+    if (isHoliDay === undefined || isHoliDay === false) {
       setDeclareHoliday("Declare Working Day");
     }
   };
@@ -303,9 +482,129 @@ const CustomCalendar = ({ navigation }) => {
     refAddSession?.current?.open();
   };
 
-  const handleSwitchEmergency = () => {
-    setSwitchEmergency(!switchEmergency);
-  };
+  const handleDeclareEmergency = useCallback(async () => {
+    if (emergencyLoading) return;
+
+    setEmergencyLoading(true);
+    try {
+      const clinicId =
+        (await AppStorage.getSelectedClinicId()) ||
+        clinicChangeItem?.id ||
+        clinicChangeItem?._id;
+
+      if (!clinicId) {
+        Alert.alert("Error", "Please select a clinic first.");
+        setEmergencyLoading(false);
+        return;
+      }
+
+      const todayDate = moment().format("YYYY-MM-DD");
+      const payload = {
+        clinicId: clinicId,
+        dayType: "EmergencyDeclared",
+        date: todayDate,
+      };
+
+      console.log(
+        "🌐 Submitting /doctor/clinic-working-days EmergencyDeclared:",
+        JSON.stringify(payload, null, 2)
+      );
+
+      await dispatch(clinicWorking({ data: payload })).unwrap();
+
+      await AppStorage.saveKey(`EMERGENCY_${clinicId}`, todayDate);
+      setIsEmergencyToday(true);
+      CustomMessage("Emergency mode is activated", "success");
+
+      setTimeout(() => {
+        refDataEmergency?.current?.open();
+      }, 350);
+
+      fetchData();
+    } catch (err) {
+      console.log("Notice declaring emergency:", err);
+      const errMsg =
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to declare emergency";
+      Alert.alert("Notice", errMsg);
+    } finally {
+      setEmergencyLoading(false);
+    }
+  }, [emergencyLoading, clinicChangeItem, dispatch, fetchData]);
+
+  const handleToggleEmergency = useCallback(
+    (newValue) => {
+      if (emergencyLoading) return;
+
+      if (!newValue) {
+        Alert.alert(
+          "Stop Emergency",
+          "Are you sure you want to stop emergency mode?",
+          [
+            {
+              text: "No",
+              style: "cancel",
+            },
+            {
+              text: "Yes",
+              onPress: async () => {
+                setEmergencyLoading(true);
+                try {
+                  const clinicId =
+                    (await AppStorage.getSelectedClinicId()) ||
+                    clinicChangeItem?.id ||
+                    clinicChangeItem?._id;
+
+                  if (!clinicId) {
+                    Alert.alert("Error", "Please select a clinic first.");
+                    setEmergencyLoading(false);
+                    return;
+                  }
+
+                  const todayDate = moment().format("YYYY-MM-DD");
+                  const payload = {
+                    clinicId: clinicId,
+                    dayType: "EmergencyStopped",
+                    date: todayDate,
+                  };
+
+                  console.log(
+                    "🌐 Submitting /doctor/clinic-working-days EmergencyStopped:",
+                    JSON.stringify(payload, null, 2)
+                  );
+
+                  await dispatch(clinicWorking({ data: payload })).unwrap();
+
+                  await AppStorage.removeItemKey(`EMERGENCY_${clinicId}`);
+                  setIsEmergencyToday(false);
+                  CustomMessage("Emergency mode is deactivated", "success");
+
+                  setTimeout(() => {
+                    refDataEmergency?.current?.close();
+                  }, 400);
+
+                  fetchData();
+                } catch (err) {
+                  console.log("Notice stopping emergency:", err);
+                  const errMsg =
+                    typeof err === "string"
+                      ? err
+                      : err?.message || "Failed to stop emergency";
+                  Alert.alert("Notice", errMsg);
+                } finally {
+                  setEmergencyLoading(false);
+                }
+              },
+            },
+          ]
+        );
+      } else {
+        handleDeclareEmergency();
+      }
+    },
+    [emergencyLoading, clinicChangeItem, dispatch, fetchData, handleDeclareEmergency]
+  );
 
   const formatTimeToSubmit = (item, key) => {
     if (!item) return null;
@@ -585,15 +884,17 @@ const CustomCalendar = ({ navigation }) => {
 
   return (
     <ScreenWrapper statusBarColor={calendarHeaderBg}>
-      <View style={{ flex: 1, backgroundColor: theme.background }}>
+      {/* Light grey behind the calendar's rounded bottom corners, matching the slot area. */}
+      <View style={{ flex: 1, backgroundColor: isDark ? theme.background : "#E8E8E8" }}>
         <View
           style={{
             backgroundColor: calendarHeaderBg,
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
-            height: 64,
-            paddingHorizontal: 16,
+            height: isCompactHeight ? 52 : 64,
+            paddingLeft: Math.max(16, (insets?.left || 0) + 8),
+            paddingRight: Math.max(28, (insets?.right || 0) + 20),
           }}
         >
           <TouchableOpacity
@@ -640,37 +941,42 @@ const CustomCalendar = ({ navigation }) => {
             <Image source={imagePath.calendar} style={{ width: 20, height: 20, tintColor: "#FFFFFF" }} resizeMode="contain" />
           </View>
         </View>
-        <View style={{ flex: 1, flexDirection: "column" }}>
-          <View
-            style={{
-              backgroundColor: calendarHeaderBg,
-              borderBottomRightRadius: 28,
-              borderBottomLeftRadius: 28,
-              zIndex: 9,
-              shadowColor: "#000",
-              shadowOpacity: 0.3,
-              elevation: 8,
-              shadowOffset: { height: 6 },
-              paddingBottom: 8,
-            }}
-          >
-            {!deviceName?.includes("iPhone SE") && (
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flexDirection: "column" }}>
+            <View
+              style={{
+                backgroundColor: calendarHeaderBg,
+                borderBottomRightRadius: 28,
+                borderBottomLeftRadius: 28,
+                zIndex: 9,
+                shadowColor: "#000",
+                shadowOpacity: 0.25,
+                elevation: 8,
+                shadowOffset: { height: 4 },
+                paddingBottom: isCompactHeight ? 4 : 8,
+                paddingHorizontal: 8,
+              }}
+            >
               <View
                 style={{
                   backgroundColor: calendarHeaderBg,
-                  marginBottom: moderateScale(16),
+                  marginBottom: isCompactHeight ? 4 : moderateScale(8),
                   paddingHorizontal: 6,
                 }}
               >
                 <Text
                   style={{
-                    color: "rgba(255, 255, 255, 0.8)",
+                    color: "rgba(255, 255, 255, 0.85)",
                     paddingLeft: 15,
-                    fontSize: textScale(20),
+                    fontSize: isCompactHeight ? textScale(14) : textScale(17),
                     fontWeight: "400",
                   }}
                   numberOfLines={1}
-                  adjustsFontSizeToFit
                 >
                   {displayText.trim()}
                 </Text>
@@ -678,114 +984,112 @@ const CustomCalendar = ({ navigation }) => {
                   style={{
                     color: "#FFFFFF",
                     paddingLeft: 15,
-                    fontSize: textScale(24),
+                    fontSize: isCompactHeight ? textScale(18) : textScale(22),
                     fontWeight: "700",
                     marginTop: 2,
                   }}
+                  numberOfLines={1}
                 >
                   Dr. {getUserName} !
                 </Text>
               </View>
-            )}
-            {isLoading && <CustomLoader visible={true} />}
+              {isLoading && <CustomLoader visible={true} />}
 
-            {getClinicError && (
-              <View
-                style={{
-                  backgroundColor: "#FFE6E6",
-                  marginHorizontal: 20,
-                  padding: 15,
-                  borderRadius: 10,
-                  borderLeftWidth: 4,
-                  borderLeftColor: "#FF4444",
-                }}
-              >
-                <Text
+              {getClinicError && (
+                <View
                   style={{
-                    color: "#FF4444",
-                    fontSize: textScale(14),
-                    fontWeight: "500",
-                    marginBottom: 10,
-                  }}
-                >
-                  ⚠️ Failed to load clinic data:{" "}
-                  {getClinicErrorMessage || "Unknown error"}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    dispatch(clearError());
-                    dispatch(getClinicNameHit());
-                  }}
-                  style={{
-                    backgroundColor: "#FF4444",
-                    paddingHorizontal: 15,
-                    paddingVertical: 8,
-                    borderRadius: 5,
-                    alignSelf: "flex-start",
+                    backgroundColor: "#FFE6E6",
+                    marginHorizontal: 20,
+                    padding: 15,
+                    borderRadius: 10,
+                    borderLeftWidth: 4,
+                    borderLeftColor: "#FF4444",
                   }}
                 >
                   <Text
                     style={{
-                      color: "white",
-                      fontSize: textScale(12),
-                      fontWeight: "600",
+                      color: "#FF4444",
+                      fontSize: textScale(14),
+                      fontWeight: "500",
+                      marginBottom: 10,
                     }}
                   >
-                    Retry
+                    ⚠️ Failed to load clinic data:{" "}
+                    {getClinicErrorMessage || "Unknown error"}
                   </Text>
-                </TouchableOpacity>
-              </View>
-            )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      dispatch(clearError());
+                      dispatch(getClinicNameHit());
+                    }}
+                    style={{
+                      backgroundColor: "#FF4444",
+                      paddingHorizontal: 15,
+                      paddingVertical: 8,
+                      borderRadius: 5,
+                      alignSelf: "flex-start",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "white",
+                        fontSize: textScale(12),
+                        fontWeight: "600",
+                      }}
+                    >
+                      Retry
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
-            <CalendarView
-              months={months}
-              getMonthlycalData={getMonthlycalData}
-              isViewVisible={isViewVisible}
-              backgroundColor={backgroundColor}
-              declareHoliday={declareHoliday}
-              switchValue={switchValue}
-              addSwitchButton={addSwitchButton}
-              toggleVisibility={toggleVisibility}
-              setCurrentDate={setCurrentDate}
-              checkPerviousDate={checkPerviousDate}
-              getHoliDay={getHoliDay}
-              handleSwitchChange={handleSwitchChange}
-              handleAddSession={handleAddSession}
-              setDeclareHoliday={setDeclareHoliday}
-              isHoliDay={isHoliDay}
-              onToggle={onToggle}
-              currentDate={currentDate}
+              <CalendarView
+                months={months}
+                getMonthlycalData={getMonthlycalData}
+                isViewVisible={isViewVisible}
+                backgroundColor={backgroundColor}
+                declareHoliday={declareHoliday}
+                switchValue={switchValue}
+                addSwitchButton={addSwitchButton}
+                toggleVisibility={toggleVisibility}
+                setCurrentDate={setCurrentDate}
+                checkPerviousDate={checkPerviousDate}
+                getHoliDay={getHoliDay}
+                handleSwitchChange={handleSwitchChange}
+                handleAddSession={handleAddSession}
+                setDeclareHoliday={setDeclareHoliday}
+                isHoliDay={isHoliDay}
+                onToggle={onToggle}
+                currentDate={currentDate}
+                onSelectDay={handleSelectDay}
+                onToggleEmergencySheet={() => refDataEmergency?.current?.open()}
+              />
+            </View>
+
+            <ClinicWorking
+              refData={refData}
+              refDataEmergency={refDataEmergency}
+              refDataCalender={refDataCalender}
+              clinicChangeItem={clinicChangeItem}
+              selectedDate={selectedDateStr}
+              onSuccess={fetchData}
+              onDeclareEmergency={handleDeclareEmergency}
             />
           </View>
-
-          <ClinicWorking
-            refData={refData}
-            setSessionType={setSessionType}
-            refDataEmergency={refDataEmergency}
-            setVisible={setVisible}
-            setWorkHours={setWorkHours}
-            workHours={workHours}
-            visible={visible}
-            sessionType={sessionType}
-            setIsFullDay={setIsFullDay}
-            isFullDay={isFullDay}
-            refDataCalender={refDataCalender}
-            clinicChangeItem={clinicChangeItem}
-          />
-        </View>
-        <View
-          style={{
-            backgroundColor: theme.background,
-            paddingBottom: 3,
-            marginBottom: 3,
-            justifyContent: "flex-end",
-          }}
-        >
-          <SlotItems
-            navigation={navigation}
-            homeData={homeData}
-            colorScheme={colorScheme}
-          />
+          <View
+            style={{
+              flex: 1,
+              justifyContent: "center",
+              // Grey fills down to the tab bar; cards keep the design height and sit centred.
+              backgroundColor: isJustDark ? "#000000" : isDark ? "#0F172A" : "#E8E8E8",
+            }}
+          >
+            <SlotItems
+              navigation={navigation}
+              homeData={homeData}
+              colorScheme={colorScheme}
+            />
+          </View>
         </View>
         <ChangeClinic
           refData={refData}
@@ -801,7 +1105,7 @@ const CustomCalendar = ({ navigation }) => {
 
         <RBSheet
           ref={refDataEmergency}
-          height={410}
+          height={Math.min(410, Math.round(screenHeight * 0.75))}
           openDuration={250}
           customStyles={{
             container: {
@@ -814,7 +1118,7 @@ const CustomCalendar = ({ navigation }) => {
         >
           <View style={{ flex: 1, marginTop: 20 }}>
             <TouchableOpacity
-              onPress={() => refDataEmergency.current.close()}
+              onPress={() => refDataEmergency?.current?.close()}
               style={{
                 justifyContent: "space-between",
                 flexDirection: "row",
@@ -864,7 +1168,10 @@ const CustomCalendar = ({ navigation }) => {
                     width: 300,
                   }}
                 >
-                  {clinicChangeItem?.clinicName || clinicChangeItem?.name || clinicChangeItem?.clinic_name || "Select Clinic"}
+                  {clinicChangeItem?.clinicName ||
+                    clinicChangeItem?.name ||
+                    clinicChangeItem?.clinic_name ||
+                    "Select Clinic"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -892,19 +1199,16 @@ const CustomCalendar = ({ navigation }) => {
                       color: "#454545",
                       fontWeight: "400",
                     }}
-                  />
+                  >
+                    {isEmergencyToday ? "Emergency Mode is Activated" : ""}
+                  </Text>
                 </View>
 
                 <Switch
-                  // style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
-                  value={switchEmergency}
+                  value={isEmergencyToday}
                   color="#D10000"
-                  onValueChange={(value) => {
-                    handleSwitchEmergency();
-                    if (value) {
-                      setDeclareHoliday("Emergency Mode Activated");
-                    }
-                  }}
+                  disabled={emergencyLoading}
+                  onValueChange={handleToggleEmergency}
                 />
               </View>
               <View
@@ -923,7 +1227,7 @@ const CustomCalendar = ({ navigation }) => {
                     fontWeight: "400",
                   }}
                 >
-                  Emergency Mode On
+                  {isEmergencyToday ? "Emergency Mode On" : "Emergency Mode Off"}
                 </Text>
               </View>
             </View>
@@ -932,7 +1236,7 @@ const CustomCalendar = ({ navigation }) => {
 
         <RBSheet
           ref={refSession}
-          height={410}
+          height={Math.min(410, Math.round(screenHeight * 0.75))}
           openDuration={250}
           customStyles={{
             container: {
@@ -1088,7 +1392,7 @@ const CustomCalendar = ({ navigation }) => {
         </RBSheet>
         <RBSheet
           ref={refAddSession}
-          height={420}
+          height={Math.min(420, Math.round(screenHeight * 0.75))}
           openDuration={250}
           onClose={() => {
             setAddSwitchButton(false);

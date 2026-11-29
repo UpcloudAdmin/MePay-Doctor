@@ -12,6 +12,8 @@ import React, { useState, useEffect } from "react";
 import ScreenWrapper from "../../../components/ScreenWrapper";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId, pickJoiningDate } from "../../../utils/clinicHelper";
+import moment from "moment";
 import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
@@ -98,6 +100,7 @@ const AllowancePointsDetail = ({ navigation, route }) => {
 
   const [monthItem, setMonthItem] = useState(initialMonthItem);
   const [activeFilter, setActiveFilter] = useState("All");
+  const [joiningDate, setJoiningDate] = useState(route?.params?.joiningDate || null);
   const [isInfoVisible, setIsInfoVisible] = useState(false);
   const [expandedDayKey, setExpandedDayKey] = useState(null);
 
@@ -122,10 +125,18 @@ const AllowancePointsDetail = ({ navigation, route }) => {
 
   const filters = ["All", "1/2 Day", "Full Day Holiday", "Emergency"];
 
+  // API filter values for GET /dashboard/allowance-detail/{m}/{y}?clinicId=&filter=
+  const FILTER_PARAM = {
+    All: "all",
+    "1/2 Day": "half_day",
+    "Full Day Holiday": "full_day_holiday",
+    Emergency: "emergency",
+  };
+
   useEffect(() => {
-    fetchMonthDetails();
+    fetchMonthDetails(activeFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeFilter]);
 
   const getMonthAndYear = (item) => {
     let monthNum = item.monthNum !== undefined ? item.monthNum : item.month;
@@ -166,23 +177,36 @@ const AllowancePointsDetail = ({ navigation, route }) => {
       if (match) {
         year = parseInt(match[1], 10);
       } else {
-        year = 2026;
+        year = new Date().getFullYear();
       }
     }
 
     return { monthNum, year };
   };
 
-  const fetchMonthDetails = async () => {
+  const fetchMonthDetails = async (filterLabel = "All") => {
     try {
-      const clinicId = await AppStorage.getSelectedClinicId();
+      const clinicId = await resolveClinicId();
       if (clinicId && monthItem) {
         const { monthNum, year } = getMonthAndYear(monthItem);
-        const apiUrl = `/dashboard/allowance-detail/${monthNum}/${year}?clinicId=${clinicId}`;
-        console.log("AllowancePointsDetail - Fetching API:", apiUrl);
+        const baseUrl = `/dashboard/allowance-detail/${monthNum}/${year}?clinicId=${encodeURIComponent(clinicId)}`;
+        const filterParam = FILTER_PARAM[filterLabel] || "all";
+        console.log("AllowancePointsDetail - Fetching API:", baseUrl, filterParam);
 
-        const res = await getApiMethod(apiUrl);
+        let res = await getApiMethod(`${baseUrl}&filter=${filterParam}`);
+        // If the backend rejects the filter value, fall back to the full list
+        // (the screen also filters client-side).
+        const code = Number(res?.statusCode);
+        if (filterParam !== "all" && Number.isFinite(code) && code >= 400) {
+          res = await getApiMethod(`${baseUrl}&filter=all`);
+        }
         console.log("AllowancePointsDetail - API Response:", res);
+
+        const doj = pickJoiningDate(res);
+        if (doj) {
+          const m = moment(doj, moment.ISO_8601, true);
+          setJoiningDate(m.isValid() ? m.format("DD ddd, MMM YY") : String(doj));
+        }
 
         let detailsData = res?.data || res;
         if (typeof detailsData === "string") {
@@ -213,8 +237,9 @@ const AllowancePointsDetail = ({ navigation, route }) => {
           }
         }
 
-        if (Array.isArray(rawDetails) && rawDetails.length > 0) {
-          const formattedDetails = formatRawDetails(rawDetails);
+        // Only replace on a real response (an error payload has no `data`).
+        if (Array.isArray(rawDetails) && (rawDetails.length > 0 || res?.data !== undefined)) {
+          const formattedDetails = rawDetails.length > 0 ? formatRawDetails(rawDetails) : [];
           setMonthItem((prev) => ({
             ...prev,
             details: formattedDetails,
@@ -619,7 +644,7 @@ const AllowancePointsDetail = ({ navigation, route }) => {
             {t("translation.dateOfJoining") || "Date of joining"}
           </Text>
           <Text style={[styles.dateValue, { color: theme.textSecondary }]}>
-            {localizeDateString("23 Wed, Jan 25", t)}
+            {joiningDate ? localizeDateString(joiningDate, t) : "-"}
           </Text>
         </View>
 

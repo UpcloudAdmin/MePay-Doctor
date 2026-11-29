@@ -13,7 +13,9 @@ const isAuthUrl = (url) => {
     lowerUrl.includes('/auth/signin') ||
     lowerUrl.includes('/auth/verify-otp') ||
     lowerUrl.includes('/auth/signup') ||
-    lowerUrl.includes('/user/requestotp')
+    lowerUrl.includes('/user/requestotp') ||
+    lowerUrl.includes('sales-agent') ||
+    lowerUrl.includes('request-agent')
   );
 };
 
@@ -27,7 +29,7 @@ const handle401Check = (url, status, data) => {
     msg.includes('jwt expired') ||
     msg.includes('token expired') ||
     msg.includes('invalid token') ||
-    msg.includes('unauthorized');
+    (msg.includes('unauthorized') && !msg.includes('role'));
 
   if (is401Status || isUnauthorizedMsg) {
     console.warn(`[AutoLogout] 401 / Unauthorized detected on ${url}. Auto logging out...`);

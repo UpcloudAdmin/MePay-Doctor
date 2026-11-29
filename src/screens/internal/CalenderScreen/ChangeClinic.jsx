@@ -1,4 +1,5 @@
 import {
+  Dimensions,
   StyleSheet,
   Text,
   View,
@@ -34,12 +35,15 @@ const ChangeClinic = props => {
     return [];
   }, [getClinicData]);
 
+  // Size the sheet to its content: header (Done) + one row per clinic + bottom safe area.
+  // Capped at 60% of the screen; beyond that the list scrolls.
   const sheetHeight = useMemo(() => {
     const count = clinicData?.length || 0;
-    if (count <= 1) return 240;
-    if (count === 2) return 300;
-    if (count === 3) return 370;
-    return 420;
+    const HEADER = 16 + 24 + 16; // paddingTop + Done row + marginBottom
+    const ROW = 64 + 20; // item height + gap
+    const FOOTER = 8 + 20 + 34; // list padding + container paddingBottom + home indicator
+    const content = HEADER + Math.max(count, 1) * ROW + FOOTER;
+    return Math.min(content, Math.round(Dimensions.get('window').height * 0.6));
   }, [clinicData?.length]);
 
   const renderItem = ({ item, index }) => {
@@ -108,7 +112,7 @@ const ChangeClinic = props => {
   return (
     <RBSheet
       ref={refDataCalender}
-      height={410}
+      height={sheetHeight}
       openDuration={250}
       customStyles={{
         container: styles.sheetContainer,

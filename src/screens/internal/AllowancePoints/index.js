@@ -12,6 +12,8 @@ import React, { useState, useEffect } from "react";
 import ScreenWrapper from "../../../components/ScreenWrapper";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId, pickJoiningDate } from "../../../utils/clinicHelper";
+import moment from "moment";
 import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
@@ -20,9 +22,8 @@ import { appColors } from "../../../utils/appColors";
 import { localizeDateString } from "../../../utils/dateHelpers";
 
 const AllowancePoints = ({ navigation }) => {
-  const [expandedMonths, setExpandedMonths] = useState({
-    "December - Mon 17": true,
-  });
+  const [expandedMonths, setExpandedMonths] = useState({});
+  const [joiningDate, setJoiningDate] = useState(null);
   const [isInfoVisible, setIsInfoVisible] = useState(false);
   const { colorScheme, headerColor } = useAppCommonDataProvider();
   const { t } = useLocalization();
@@ -171,7 +172,8 @@ const AllowancePoints = ({ navigation }) => {
     },
   ];
 
-  const [monthlyData, setMonthlyData] = useState(mockFallbackData);
+  // Start empty: never show mock rows as if they were the doctor's real data.
+  const [monthlyData, setMonthlyData] = useState([]);
   const [monthFilters, setMonthFilters] = useState({});
   const filters = ["All", "1/2 Day", "Full Day Holiday", "Emergency"];
 
@@ -182,12 +184,18 @@ const AllowancePoints = ({ navigation }) => {
 
   const fetchAllowanceHistory = async () => {
     try {
-      const clinicId = await AppStorage.getSelectedClinicId();
+      const clinicId = await resolveClinicId();
       if (clinicId) {
         const res = await getApiMethod(
           `/dashboard/allowance-history?clinicId=${clinicId}`
         );
         console.log("Allowance History API Response:", res);
+
+        const doj = pickJoiningDate(res);
+        if (doj) {
+          const m = moment(doj, moment.ISO_8601, true);
+          setJoiningDate(m.isValid() ? m.format("DD ddd, MMM YY") : String(doj));
+        }
 
         let data = res?.data || res;
         if (typeof data === "string") {
@@ -478,7 +486,7 @@ const AllowancePoints = ({ navigation }) => {
       if (match) {
         year = parseInt(match[1], 10);
       } else {
-        year = 2026;
+        year = new Date().getFullYear();
       }
     }
 
@@ -496,7 +504,7 @@ const AllowancePoints = ({ navigation }) => {
 
     if (isExpanding) {
       try {
-        const clinicId = await AppStorage.getSelectedClinicId();
+        const clinicId = await resolveClinicId();
         if (clinicId) {
           const { monthNum, year } = getMonthAndYear(item);
           const apiUrl = `/dashboard/allowance-detail/${monthNum}/${year}?clinicId=${clinicId}`;
@@ -915,7 +923,7 @@ const AllowancePoints = ({ navigation }) => {
             {t("translation.dateOfJoining") || "Date of joining"}
           </Text>
           <Text style={[styles.dateValue, { color: theme.textSecondary }]}>
-            {localizeDateString("23 Wed, Jan 25", t)}
+            {joiningDate ? localizeDateString(joiningDate, t) : "-"}
           </Text>
         </View>
 
@@ -939,6 +947,7 @@ const AllowancePoints = ({ navigation }) => {
                   onPress={() => {
                     navigation?.navigate("AllowancePointsDetail", {
                       monthItem: item,
+                      joiningDate,
                     });
                   }}
                   activeOpacity={0.7}

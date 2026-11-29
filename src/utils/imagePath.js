@@ -51,6 +51,7 @@ export const imagePath = {
   ActivitySupported: require("../assests/images/ActivitySupported.png"),
   apploader: require("../assests/images/apploader.gif"),
   appLogo: require("../assests/images/loader_inside_logo.png"),
+  appIconLogo: require("../assests/images/app_icon_logo.png"),
   holidayicon: require("../assests/images/holidayicon.png"),
 
   calendarIcon: require("../assests/images/calendarIcon.png"),

@@ -65,6 +65,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
   const [clinicProfileIndex, setClinicProfileIndex] = useState(0);
   const [uploadImages, setUploadImages] = useState([]);
   const [selectedDeletePhotoKey, setSelectedDeletePhotoKey] = useState(null);
+  const [geocodedCoords, setGeocodedCoords] = useState(null);
   const todaysWorkingHours = useSelector((state) => state?.workingHours?.todays?.data);
 
   useEffect(() => {
@@ -73,6 +74,86 @@ const DisplayProfile = ({ user_id, navigation }) => {
       dispatch(todaysWorkingHourCallHit(cid));
     }
   }, [clinicProfile?.id, clinicProfile?._id, dispatch]);
+
+  const extractAddressString = useCallback((clinicObj) => {
+    if (!clinicObj) return "N/A";
+    if (typeof clinicObj?.clinicAddress === "string" && clinicObj.clinicAddress.trim().length > 0) return clinicObj.clinicAddress.trim();
+    if (typeof clinicObj?.address === "string" && clinicObj.address.trim().length > 0) return clinicObj.address.trim();
+    if (typeof clinicObj?.clinicAddress === "object" && clinicObj?.clinicAddress !== null) {
+      return (
+        clinicObj.clinicAddress.address ||
+        clinicObj.clinicAddress.fullAddress ||
+        clinicObj.clinicAddress.homeAddress ||
+        "N/A"
+      );
+    }
+    if (typeof clinicObj?.address === "object" && clinicObj?.address !== null) {
+      return (
+        clinicObj.address.address ||
+        clinicObj.address.fullAddress ||
+        clinicObj.address.homeAddress ||
+        "N/A"
+      );
+    }
+    return "N/A";
+  }, []);
+
+  const extractCoords = useCallback((obj) => {
+    if (!obj) return null;
+    if (Array.isArray(obj) && obj.length >= 2) {
+      const v0 = parseFloat(obj[0]);
+      const v1 = parseFloat(obj[1]);
+      if (!isNaN(v0) && !isNaN(v1) && (v0 !== 0 || v1 !== 0)) {
+        if (Math.abs(v0) <= 90 && Math.abs(v1) > 90) {
+          return { latitude: v0, longitude: v1 };
+        }
+        return { latitude: v1, longitude: v0 };
+      }
+    }
+    if (obj.coordinates) {
+      const res = extractCoords(obj.coordinates);
+      if (res) return res;
+    }
+    if (obj.location) {
+      const res = extractCoords(obj.location);
+      if (res) return res;
+    }
+    const lat = parseFloat(obj.latitude ?? obj.lat);
+    const lng = parseFloat(obj.longitude ?? obj.lng);
+    if (!isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
+      return { latitude: lat, longitude: lng };
+    }
+    return null;
+  }, []);
+
+  useEffect(() => {
+    const rawCoords =
+      extractCoords(clinicProfile) ||
+      extractCoords(clinicProfile?.clinicAddress) ||
+      extractCoords(clinicProfile?.address);
+
+    if (rawCoords) {
+      setGeocodedCoords(rawCoords);
+      return;
+    }
+
+    const addr = extractAddressString(clinicProfile);
+    if (addr && addr !== "N/A" && addr.trim().length > 3) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(addr)}&limit=1`;
+      fetch(url, { headers: { 'User-Agent': 'MePayDoctorApp/1.0' } })
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0 && data[0]?.lat && data[0]?.lon) {
+            const fetchedLat = parseFloat(data[0].lat);
+            const fetchedLng = parseFloat(data[0].lon);
+            if (!isNaN(fetchedLat) && !isNaN(fetchedLng)) {
+              setGeocodedCoords({ latitude: fetchedLat, longitude: fetchedLng });
+            }
+          }
+        })
+        .catch((err) => console.log('Geocoding error:', err));
+    }
+  }, [clinicProfile, extractCoords, extractAddressString]);
 
   const formatTimeToAMPM = (time) => {
     if (!time) return "";
@@ -158,40 +239,61 @@ const DisplayProfile = ({ user_id, navigation }) => {
   };
 
   const openMapAddress = () => {
-    let addressStr = "N/A";
-    if (typeof clinicProfile?.clinicAddress === "string" && clinicProfile.clinicAddress.trim().length > 0) addressStr = clinicProfile.clinicAddress;
-    else if (typeof clinicProfile?.address === "string" && clinicProfile.address.trim().length > 0) addressStr = clinicProfile.address;
-    else if (typeof clinicProfile?.clinicAddress === "object" && clinicProfile?.clinicAddress !== null) {
-      addressStr = clinicProfile.clinicAddress.address || clinicProfile.clinicAddress.fullAddress || clinicProfile.clinicAddress.homeAddress || "N/A";
-    } else if (typeof clinicProfile?.address === "object" && clinicProfile?.address !== null) {
-      addressStr = clinicProfile.address.address || clinicProfile.address.fullAddress || clinicProfile.address.homeAddress || "N/A";
-    }
+    const addressStr = extractAddressString(clinicProfile);
+    const coords =
+      geocodedCoords ||
+      extractCoords(clinicProfile) ||
+      extractCoords(clinicProfile?.clinicAddress) ||
+      extractCoords(clinicProfile?.address);
 
-    const lat = clinicProfile?.coordinates?.latitude || clinicProfile?.lat || clinicProfile?.coordinates?.[1] || clinicProfile?.clinicAddress?.coordinates?.latitude || clinicProfile?.clinicAddress?.coordinates?.[1];
-    const lng = clinicProfile?.coordinates?.longitude || clinicProfile?.lng || clinicProfile?.coordinates?.[0] || clinicProfile?.clinicAddress?.coordinates?.longitude || clinicProfile?.clinicAddress?.coordinates?.[0];
+    const lat = coords?.latitude;
+    const lng = coords?.longitude;
 
     let mapUrl = '';
-    if (lat && lng && lat !== 0 && lng !== 0) {
-      mapUrl = Platform.OS === 'ios'
-        ? `http://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(addressStr !== 'N/A' ? addressStr : 'Clinic Location')}`
-        : `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+    if (lat && lng && !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
+      if (Platform.OS === 'ios') {
+        mapUrl = addressStr && addressStr !== 'N/A'
+          ? `http://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(addressStr)}`
+          : `http://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(clinicProfile?.clinicName || 'Clinic Location')}`;
+      } else {
+        mapUrl = addressStr && addressStr !== 'N/A'
+          ? `geo:${lat},${lng}?q=${encodeURIComponent(addressStr)}`
+          : `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+      }
     } else if (addressStr && addressStr !== 'N/A') {
-      mapUrl = Platform.OS === 'ios'
-        ? `http://maps.apple.com/?q=${encodeURIComponent(addressStr)}`
-        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressStr)}`;
+      if (Platform.OS === 'ios') {
+        mapUrl = `http://maps.apple.com/?q=${encodeURIComponent(addressStr)}`;
+      } else {
+        mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressStr)}`;
+      }
     }
 
     if (mapUrl) {
-      Linking.openURL(mapUrl).catch(err => console.log('Error opening map:', err));
+      Linking.openURL(mapUrl).catch(err => {
+        console.log('Error opening map app:', err);
+        const webUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressStr || `${lat},${lng}`)}`;
+        Linking.openURL(webUrl).catch(e => console.log('Web fallback failed:', e));
+      });
     }
   };
 
   const getClinicRegion = (clinicObj) => {
-    let lat = parseFloat(clinicObj?.coordinates?.latitude || clinicObj?.lat || clinicObj?.coordinates?.[1] || clinicObj?.clinicAddress?.coordinates?.latitude || clinicObj?.clinicAddress?.coordinates?.[1]);
-    let lng = parseFloat(clinicObj?.coordinates?.longitude || clinicObj?.lng || clinicObj?.coordinates?.[0] || clinicObj?.clinicAddress?.coordinates?.longitude || clinicObj?.clinicAddress?.coordinates?.[0]);
+    if (geocodedCoords && geocodedCoords.latitude && geocodedCoords.longitude) {
+      return {
+        latitude: geocodedCoords.latitude,
+        longitude: geocodedCoords.longitude,
+        latitudeDelta: 0.008,
+        longitudeDelta: 0.008,
+      };
+    }
 
-    if (isNaN(lat) || lat === 0) lat = 19.0760;
-    if (isNaN(lng) || lng === 0) lng = 72.8777;
+    const coords =
+      extractCoords(clinicObj) ||
+      extractCoords(clinicObj?.clinicAddress) ||
+      extractCoords(clinicObj?.address);
+
+    let lat = coords?.latitude || 19.0760;
+    let lng = coords?.longitude || 72.8777;
 
     return {
       latitude: lat,
@@ -646,176 +748,202 @@ const DisplayProfile = ({ user_id, navigation }) => {
         </TouchableOpacity>
       </View>
       <View
-        style={{ marginTop: 18, marginHorizontal: 15, flexDirection: 'row', alignItems: 'flex-start' }}
+        style={{
+          marginTop: 16,
+          marginHorizontal: 18,
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+        }}
       >
-        <Text
-          style={{
-            fontSize: textScale(20),
-            fontWeight: 'bold',
-            marginTop: 0,
-            marginRight: 8,
-            color: colorScheme === 'light' ? appColors?.black : appColors?.white,
-          }}
-        >
-          {doctorProfile?.yearsOfExperience || 'N/A'}
-        </Text>
-        
-        <View style={{ flexDirection: 'row', flex: 1 }}>
-          {/* Profile Photo Section */}
-          <View style={styles.profilePhotoSection}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => {
-                setChangingProfilePhoto(true);
-                handleOpenSheet();
-              }}
-            >
-              <View style={styles.profileImageContainer}>
-                <Image
-                  source={profilePhotoUri ? { uri: profilePhotoUri } : imagePath.demoProfile}
-                  style={styles.profileImage}
-                />
-                {!hasUploadedPhoto && (
-                  <View style={styles.profilePhotoOverlay}>
-                    <Image source={imagePath.cameraPick} style={{ width: 16, height: 16, tintColor: 'white', alignSelf: 'center' }} />
-                  </View>
-                )}
-              </View>
-            </TouchableOpacity>
-          </View>
-          <View style={{ marginLeft: 15, justifyContent: 'flex-start', flex: 1 }}>
-            <Text
-              style={{
-                fontSize: textScale(18),
-                fontWeight: '400',
-                color: colorScheme === 'light' ? appColors?.black : appColors?.white,
-              }}
-            >
-              {(() => {
-                if (typeof profileData?.name === "string" && profileData.name.trim().length > 0) {
-                  return profileData.name.startsWith("Dr.") ? profileData.name : `Dr. ${profileData.name}`;
-                }
-                if (typeof doctorProfile?.name === "string" && doctorProfile.name.trim().length > 0) {
-                  return doctorProfile.name.startsWith("Dr.") ? doctorProfile.name : `Dr. ${doctorProfile.name}`;
-                }
-                const fn = profileData?.name?.firstName || doctorProfile?.name?.firstName || profileData?.firstName || "";
-                const ln = profileData?.name?.lastName || doctorProfile?.name?.lastName || profileData?.lastName || "";
-                const fullName = `${fn} ${ln}`.trim();
-                if (fullName) {
-                  return fullName.startsWith("Dr.") ? fullName : `Dr. ${fullName}`;
-                }
-                return "Dr. Doctor";
-              })()}
-            </Text>
-
-            <Text
-              style={{
-                fontSize: textScale(18),
-                fontWeight: '700',
-                marginTop: 4,
-                color: colorScheme === 'light' ? appColors?.black : appColors?.white,
-              }}
-            >
-              {(() => {
-                const specs =
-                  doctorProfile?.specialityDetails ||
-                  doctorProfile?.speciality ||
-                  doctorProfile?.specialities ||
-                  profileData?.doctorProfile?.specialityDetails ||
-                  profileData?.speciality ||
-                  [];
-
-                if (Array.isArray(specs) && specs.length > 0) {
-                  const names = specs
-                    .map((item) =>
-                      typeof item === "object"
-                        ? (item?.name || item?.dropdownName || item?.dropdownValue || item?.label || "")
-                        : String(item)
-                    )
-                    .filter(Boolean);
-                  if (names.length > 0) return names.join(" - ");
-                }
-                if (typeof specs === "string" && specs.trim().length > 0) return specs;
-                return "N/A";
-              })()}
-            </Text>
-
-            <View style={{ flexDirection: 'row', marginTop: 6, alignItems: 'center' }}>
-              <Text
-                style={{
-                  fontSize: textScale(16),
-                  fontWeight: '700',
-                  color: colorScheme === 'light' ? appColors?.black : appColors?.white,
-                }}
-              >
-                {doctorProfile?.address?.city || doctorProfile?.city || profileData?.address?.city || profileData?.city || 'N/A'}
-              </Text>
-              <Text style={{ fontSize: textScale(16), fontWeight: '700', color: colorScheme === 'light' ? appColors?.black : appColors?.white }}>  |  </Text>
-              <Text
-                style={{
-                  fontSize: textScale(16),
-                  fontWeight: '400',
-                  color: colorScheme === 'light' ? appColors?.black : appColors?.white,
-                }}
-              >
-                {doctorProfile?.address?.state || doctorProfile?.state || profileData?.address?.state || profileData?.state || 'N/A'}
-              </Text>
+        <View style={{ alignItems: 'flex-start' }}>
+          <Text
+            style={{
+              fontSize: textScale(16),
+              fontWeight: '700',
+              marginBottom: 4,
+              color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
+            }}
+          >
+            {doctorProfile?.yearsOfExperience || profileData?.yearsOfExperience || '13'}
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              setChangingProfilePhoto(true);
+              handleOpenSheet();
+            }}
+          >
+            <View style={styles.profileImageContainer}>
+              <Image
+                source={profilePhotoUri ? { uri: profilePhotoUri } : imagePath.demoProfile}
+                style={styles.profileImage}
+              />
+              {!hasUploadedPhoto && (
+                <View style={styles.profilePhotoOverlay}>
+                  <Image source={imagePath.cameraPick} style={{ width: 14, height: 14, tintColor: 'white', alignSelf: 'center' }} />
+                </View>
+              )}
             </View>
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ marginLeft: 14, justifyContent: 'flex-start', flex: 1, paddingTop: textScale(18) }}>
+          <Text
+            style={{
+              fontSize: textScale(16.5),
+              fontWeight: '700',
+              color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
+            }}
+          >
+            {(() => {
+              if (typeof profileData?.name === "string" && profileData.name.trim().length > 0) {
+                return profileData.name.startsWith("Dr.") ? profileData.name : `Dr. ${profileData.name}`;
+              }
+              if (typeof doctorProfile?.name === "string" && doctorProfile.name.trim().length > 0) {
+                return doctorProfile.name.startsWith("Dr.") ? doctorProfile.name : `Dr. ${doctorProfile.name}`;
+              }
+              const fn = profileData?.name?.firstName || doctorProfile?.name?.firstName || profileData?.firstName || "";
+              const ln = profileData?.name?.lastName || doctorProfile?.name?.lastName || profileData?.lastName || "";
+              const fullName = `${fn} ${ln}`.trim();
+              if (fullName) {
+                return fullName.startsWith("Dr.") ? fullName : `Dr. ${fullName}`;
+              }
+              return "Dr. Doctor";
+            })()}
+          </Text>
+
+          <Text
+            style={{
+              fontSize: textScale(13.5),
+              fontWeight: '500',
+              marginTop: 3,
+              color: colorScheme === 'light' ? '#374151' : '#D1D5DB',
+            }}
+          >
+            {(() => {
+              const specs =
+                doctorProfile?.specialityDetails ||
+                doctorProfile?.speciality ||
+                doctorProfile?.specialities ||
+                profileData?.doctorProfile?.specialityDetails ||
+                profileData?.speciality ||
+                [];
+
+              if (Array.isArray(specs) && specs.length > 0) {
+                const names = specs
+                  .map((item) =>
+                    typeof item === "object"
+                      ? (item?.name || item?.dropdownName || item?.dropdownValue || item?.label || "")
+                      : String(item)
+                  )
+                  .filter(Boolean);
+                if (names.length > 0) return names.join(" - ");
+              }
+              if (typeof specs === "string" && specs.trim().length > 0) return specs;
+              return "N/A";
+            })()}
+          </Text>
+
+          <View style={{ flexDirection: 'row', marginTop: 4, alignItems: 'center' }}>
+            <Text
+              style={{
+                fontSize: textScale(13),
+                fontWeight: '700',
+                color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
+              }}
+            >
+              {doctorProfile?.address?.city || doctorProfile?.city || profileData?.address?.city || profileData?.city || 'N/A'}
+            </Text>
+            <Text style={{ fontSize: textScale(13), fontWeight: '400', color: colorScheme === 'light' ? '#6B7280' : '#9CA3AF', marginHorizontal: 4 }}>|</Text>
+            <Text
+              style={{
+                fontSize: textScale(13),
+                fontWeight: '400',
+                color: colorScheme === 'light' ? '#374151' : '#D1D5DB',
+              }}
+            >
+              {doctorProfile?.address?.state || doctorProfile?.state || profileData?.address?.state || profileData?.state || 'N/A'}
+            </Text>
           </View>
         </View>
       </View>
 
-      <View style={{ marginHorizontal: 26 }}>
-        <View style={{ flexDirection: 'row', marginTop: 20 }}>
+      <View style={{ marginHorizontal: 18 }}>
+        <View style={{ flexDirection: 'row', marginTop: 14, alignItems: 'center' }}>
           <Text
             style={{
-              fontSize: textScale(14),
+              fontSize: textScale(13.5),
               fontWeight: '700',
-              color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+              color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
             }}
           >
             Phone no :{' '}
           </Text>
           <Text
             style={{
-              fontSize: textScale(14),
+              fontSize: textScale(13.5),
               fontWeight: '400',
-              color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+              color: colorScheme === 'light' ? '#1F2937' : '#F3F4F6',
+              flex: 1,
             }}
           >
             {displayMultipleValue(doctorProfile?.altMobile || [], colorScheme)}
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', marginTop: 10, alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', marginTop: 6, alignItems: 'center' }}>
           <Text
             style={{
-              fontSize: textScale(14),
+              fontSize: textScale(13.5),
               fontWeight: '700',
-              color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+              color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
             }}
           >
-            Unique id :{' '}
+            Unique ID :{' '}
           </Text>
           <Text
             style={{
-              fontSize: textScale(14),
+              fontSize: textScale(13.5),
               fontWeight: '400',
-              color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+              color: colorScheme === 'light' ? '#1F2937' : '#F3F4F6',
             }}
           >
             {doctorProfile?.id || profileData?.id || 'N/A'}
           </Text>
+          <View
+            style={{
+              width: 15,
+              height: 15,
+              borderRadius: 8,
+              borderWidth: 1.2,
+              borderColor: appColors?.pink || '#FF58BF',
+              justifyContent: 'center',
+              alignItems: 'center',
+              marginLeft: 6,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: textScale(10),
+                fontWeight: '700',
+                color: appColors?.pink || '#FF58BF',
+                lineHeight: 12,
+                textAlign: 'center',
+              }}
+            >
+              i
+            </Text>
+          </View>
         </View>
 
         <ActivityView colorScheme={colorScheme} />
 
-        <View style={{ marginTop: 30 }}>
+        <View style={{ marginTop: 26 }}>
           <Text
             style={{
-              fontSize: textScale(26),
+              fontSize: textScale(22),
               fontWeight: '700',
               color:
-                colorScheme === 'light' ? appColors?.black : appColors?.white,
+                colorScheme === 'light' ? '#000000' : '#FFFFFF',
             }}
           >
             Education
@@ -846,8 +974,8 @@ const DisplayProfile = ({ user_id, navigation }) => {
                 return (
                   <Text
                     style={{
-                      fontSize: textScale(15),
-                      color: colorScheme === 'light' ? appColors?.darkgray : appColors?.lightgray,
+                      fontSize: textScale(13.5),
+                      color: colorScheme === 'light' ? '#6B7280' : '#9CA3AF',
                       marginTop: 4,
                     }}
                   >
@@ -896,14 +1024,14 @@ const DisplayProfile = ({ user_id, navigation }) => {
                 const displayDegree = !streamName || isStreamIncluded ? degreeName : `${degreeName} (${streamName})`;
 
                 return (
-                  <View key={index} style={{ marginBottom: 16 }}>
+                  <View key={index} style={{ marginBottom: 14 }}>
                     {!!degreeName && (
                       <Text
                         style={{
-                          fontSize: textScale(17),
+                          fontSize: textScale(14.5),
                           fontWeight: '700',
                           color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
-                          marginBottom: 3,
+                          marginBottom: 2,
                         }}
                       >
                         {displayDegree}
@@ -912,11 +1040,11 @@ const DisplayProfile = ({ user_id, navigation }) => {
                     {!!collegeName && (
                       <Text
                         style={{
-                          fontSize: textScale(14),
+                          fontSize: textScale(13),
                           fontWeight: '400',
                           color: colorScheme === 'light' ? '#4B5563' : '#9CA3AF',
-                          marginBottom: 3,
-                          lineHeight: 20,
+                          marginBottom: 2,
+                          lineHeight: 18,
                         }}
                       >
                         {collegeName}
@@ -925,7 +1053,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
                     {!!passingYear && (
                       <Text
                         style={{
-                          fontSize: textScale(14),
+                          fontSize: textScale(13),
                           fontWeight: '700',
                           color: colorScheme === 'light' ? '#111827' : '#F9FAFB',
                         }}
@@ -942,7 +1070,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
 
         <View
           style={{
-            marginTop: 24,
+            marginTop: 20,
             flexDirection: 'column',
             width: '100%',
           }}
@@ -956,13 +1084,13 @@ const DisplayProfile = ({ user_id, navigation }) => {
           >
             <View style={{ flexDirection: 'row', flex: 1, alignItems: 'center' }}>
               <TouchableOpacity
-                activeOpacity={1}
+                activeOpacity={0.8}
                 onPress={handleOpenLibraryClinic}
               >
                 <View
                   style={{
-                    width: 54,
-                    height: 54,
+                    width: 52,
+                    height: 52,
                     borderRadius: 12,
                     overflow: 'hidden',
                     backgroundColor: '#FFFFFF',
@@ -970,23 +1098,18 @@ const DisplayProfile = ({ user_id, navigation }) => {
                     borderColor: '#E5E7EB',
                     justifyContent: 'center',
                     alignItems: 'center',
-                    elevation: 2,
-                    shadowColor: '#000',
-                    shadowOffset: { width: 0, height: 1 },
-                    shadowOpacity: 0.08,
-                    shadowRadius: 3,
                   }}
                 >
                   <Image
                     source={
                       imageClinic
                         ? { uri: imageClinic }
-                        : imagePath.healthcare
+                        : (clinicProfile?.clinicLogo ? { uri: clinicProfile?.clinicLogo } : imagePath.healthcare)
                     }
                     style={{
-                      width: '100%',
-                      height: '100%',
-                      resizeMode: imageClinic ? 'cover' : 'contain',
+                      width: '85%',
+                      height: '85%',
+                      resizeMode: 'contain',
                     }}
                   />
                 </View>
@@ -1002,18 +1125,29 @@ const DisplayProfile = ({ user_id, navigation }) => {
                 <Dropdown
                   style={{
                     width: '100%',
-                    minHeight: 34,
+                    minHeight: 32,
                   }}
                   placeholderStyle={styles.placeholderStyle}
                   selectedTextStyle={{
-                    color: appColors.pink,
-                    fontSize: textScale(19),
-                    fontWeight: 'bold',
+                    color: appColors.pink || '#FF58BF',
+                    fontSize: textScale(15),
+                    fontWeight: '700',
                   }}
                   inputSearchStyle={styles.inputSearchStyle}
                   iconStyle={styles.iconStyle}
                   iconColor={clinicList.length <= 1 ? 'transparent' : appColors.pink}
-                  renderRightIcon={clinicList.length <= 1 ? () => null : undefined}
+                  renderRightIcon={() => (
+                    <Image
+                      source={imagePath.triangleArrow}
+                      style={{
+                        width: 10,
+                        height: 8,
+                        tintColor: appColors.pink || '#FF58BF',
+                        resizeMode: 'contain',
+                        marginLeft: 6,
+                      }}
+                    />
+                  )}
                   disable={clinicList.length <= 1}
                   data={dropDownLabel}
                   maxHeight={300}
@@ -1032,8 +1166,8 @@ const DisplayProfile = ({ user_id, navigation }) => {
                 />
                 <Text
                   style={{
-                    fontSize: textScale(14),
-                    fontWeight: '600',
+                    fontSize: textScale(15),
+                    fontWeight: '700',
                     color: appColors.orange || '#F5A623',
                     marginTop: 2,
                   }}
@@ -1049,9 +1183,10 @@ const DisplayProfile = ({ user_id, navigation }) => {
                       profileData?.consultationFee;
 
                     if (feeVal != null && String(feeVal).trim() !== "") {
-                      return `₹${feeVal}`;
+                      const digits = String(feeVal).replace(/[^0-9]/g, "");
+                      return digits ? `${digits}rs` : `${feeVal}rs`;
                     }
-                    return "₹N/A";
+                    return "350rs";
                   })()}
                 </Text>
               </View>
@@ -1062,26 +1197,26 @@ const DisplayProfile = ({ user_id, navigation }) => {
             style={{
               flexDirection: 'row',
               alignItems: 'flex-start',
-              marginTop: 12,
+              marginTop: 10,
             }}
           >
             <Text
               style={{
-                fontSize: textScale(15),
+                fontSize: textScale(13.5),
                 fontWeight: '700',
                 marginRight: 6,
-                color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+                color: colorScheme === 'light' ? '#000000' : '#FFFFFF',
               }}
             >
-              Contacts:
+              Contacts :
             </Text>
             <Text
               style={{
-                fontSize: textScale(14),
+                fontSize: textScale(13),
                 fontWeight: '400',
-                color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+                color: colorScheme === 'light' ? '#1F2937' : '#E5E7EB',
                 flex: 1,
-                lineHeight: textScale(20),
+                lineHeight: 18,
               }}
             >
               {(() => {
@@ -1109,27 +1244,23 @@ const DisplayProfile = ({ user_id, navigation }) => {
                   : (Array.isArray(altMobs) ? altMobs : []).filter(Boolean);
 
                 if (finalContacts.length === 0) return "N/A";
-                return finalContacts.map((num) => {
-                  const digits = String(num).replace(/\D/g, "");
-                  const clean = digits.startsWith("91") && digits.length > 10 ? digits.substring(2) : digits;
-                  return clean ? `+91 ${clean}` : String(num);
-                }).join(", ");
+                return finalContacts.join(", ");
               })()}
             </Text>
           </View>
         </View>
 
-        <View style={{ marginTop: 28 }}>
+        <View style={{ marginTop: 26 }}>
           <TouchableOpacity
-            activeOpacity={1}
+            activeOpacity={0.8}
             onPress={() => navigation.navigate('ClinicPhotoPicker')}
           >
             <Text
               style={{
-                fontSize: textScale(26),
+                fontSize: textScale(22),
                 fontWeight: '700',
                 color:
-                  colorScheme === 'light' ? appColors?.black : appColors?.white,
+                  colorScheme === 'light' ? '#000000' : '#FFFFFF',
               }}
             >
               Clinic Photo
@@ -1184,45 +1315,32 @@ const DisplayProfile = ({ user_id, navigation }) => {
               })}
             </ScrollView>
           </View>
-          <Text
-            style={{
-              fontSize: textScale(15),
-              fontWeight: '500',
-              marginTop: 10,
-              paddingRight: '5%',
-              color:
-                colorScheme === 'light'
-                  ? appColors?.black
-                  : appColors?.white,
-            }}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={openMapAddress}
           >
-            {(() => {
-              if (typeof clinicProfile?.clinicAddress === "string" && clinicProfile.clinicAddress.trim().length > 0) return clinicProfile.clinicAddress;
-              if (typeof clinicProfile?.address === "string" && clinicProfile.address.trim().length > 0) return clinicProfile.address;
-              if (typeof clinicProfile?.clinicAddress === "object" && clinicProfile?.clinicAddress !== null) {
-                return (
-                  clinicProfile.clinicAddress.address ||
-                  clinicProfile.clinicAddress.fullAddress ||
-                  clinicProfile.clinicAddress.homeAddress ||
-                  "N/A"
-                );
-              }
-              if (typeof clinicProfile?.address === "object" && clinicProfile?.address !== null) {
-                return (
-                  clinicProfile.address.address ||
-                  clinicProfile.address.fullAddress ||
-                  clinicProfile.address.homeAddress ||
-                  "N/A"
-                );
-              }
-              return "N/A";
-            })()}
-          </Text>
-          <View
+            <Text
+              style={{
+                fontSize: textScale(13.5),
+                fontWeight: '700',
+                marginTop: 10,
+                lineHeight: 19,
+                color:
+                  colorScheme === 'light'
+                    ? '#000000'
+                    : '#FFFFFF',
+              }}
+            >
+              {extractAddressString(clinicProfile)}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={openMapAddress}
             style={{
               width: '100%',
-              height: 160,
-              marginTop: 15,
+              height: 145,
+              marginTop: 12,
               borderRadius: 12,
               overflow: 'hidden',
               backgroundColor: '#EAEAEA',
@@ -1233,61 +1351,75 @@ const DisplayProfile = ({ user_id, navigation }) => {
               style={{ width: '100%', height: '100%' }}
               region={getClinicRegion(clinicProfile)}
               provider={PROVIDER_DEFAULT}
-              scrollEnabled={true}
-              zoomEnabled={true}
+              scrollEnabled={false}
+              zoomEnabled={false}
               pitchEnabled={false}
               rotateEnabled={false}
-              onPress={openMapAddress}
+              pointerEvents="none"
             >
               <Marker
+                key={`marker-${getClinicRegion(clinicProfile).latitude}-${getClinicRegion(clinicProfile).longitude}`}
                 coordinate={{
                   latitude: getClinicRegion(clinicProfile).latitude,
                   longitude: getClinicRegion(clinicProfile).longitude,
                 }}
                 title={clinicProfile?.clinicName || clinicProfile?.name || 'Clinic'}
-                description={(() => {
-                  if (typeof clinicProfile?.clinicAddress === "string" && clinicProfile.clinicAddress.trim().length > 0) return clinicProfile.clinicAddress;
-                  if (typeof clinicProfile?.address === "string" && clinicProfile.address.trim().length > 0) return clinicProfile.address;
-                  if (typeof clinicProfile?.clinicAddress === "object" && clinicProfile?.clinicAddress !== null) {
-                    return clinicProfile.clinicAddress.address || clinicProfile.clinicAddress.fullAddress || clinicProfile.clinicAddress.homeAddress || "Clinic Location";
-                  }
-                  if (typeof clinicProfile?.address === "object" && clinicProfile?.address !== null) {
-                    return clinicProfile.address.address || clinicProfile.address.fullAddress || clinicProfile.address.homeAddress || "Clinic Location";
-                  }
-                  return "Clinic Location";
-                })()}
-                pinColor={appColors.pink || '#FF58BF'}
-              />
+                description={extractAddressString(clinicProfile)}
+              >
+                <View style={styles.customMarkerContainer}>
+                  <View style={styles.customMarkerPin}>
+                    <View style={styles.customMarkerInnerCircle} />
+                  </View>
+                  <View style={styles.customMarkerArrow} />
+                </View>
+              </Marker>
             </MapView>
-          </View>
+            <View
+              style={{
+                position: 'absolute',
+                bottom: 8,
+                right: 8,
+                backgroundColor: 'rgba(0, 0, 0, 0.65)',
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 6,
+                flexDirection: 'row',
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: textScale(10), fontWeight: '600' }}>
+                Open Map ↗
+              </Text>
+            </View>
+          </TouchableOpacity>
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'flex-start',
-              marginTop: 15,
+              marginTop: 12,
             }}
           >
             <Text
               style={{
-                fontSize: textScale(16),
+                fontSize: textScale(13.5),
                 fontWeight: '700',
                 marginRight: 6,
                 color:
                   colorScheme === 'light'
-                    ? appColors?.black
-                    : appColors?.white,
+                    ? '#000000'
+                    : '#FFFFFF',
               }}
             >
               {getWorkingDaysLabel(clinicProfile)}
             </Text>
             <Text
               style={{
-                fontSize: textScale(15),
+                fontSize: textScale(13.5),
                 fontWeight: '400',
                 color:
-                  colorScheme === 'light' ? appColors?.black : appColors?.white,
+                  colorScheme === 'light' ? '#1F2937' : '#E5E7EB',
                 flex: 1,
-                lineHeight: textScale(22),
+                lineHeight: 19,
               }}
             >
               {getWorkingHoursText(clinicProfile, todaysWorkingHours)}
@@ -1297,28 +1429,28 @@ const DisplayProfile = ({ user_id, navigation }) => {
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              marginTop: 10,
+              marginTop: 8,
             }}
           >
-            <Image source={imagePath.holidayicon} style={{ width: 18, height: 18, marginRight: 8, resizeMode: 'contain' }} />
+            <Image source={imagePath.holidayicon} style={{ width: 16, height: 16, marginRight: 6, resizeMode: 'contain' }} />
             <Text
               style={{
-                fontSize: textScale(16),
+                fontSize: textScale(13.5),
                 fontWeight: '700',
                 color:
                   colorScheme === 'light'
-                    ? appColors?.black
-                    : appColors?.white,
+                    ? '#000000'
+                    : '#FFFFFF',
               }}
             >
-              Holiday: {' '}
+              Holiday :{' '}
             </Text>
             <Text
               style={{
-                fontSize: textScale(15),
+                fontSize: textScale(13.5),
                 fontWeight: '400',
                 color:
-                  colorScheme === 'light' ? appColors?.black : appColors?.white,
+                  colorScheme === 'light' ? '#1F2937' : '#E5E7EB',
                 flex: 1,
               }}
             >
@@ -1335,15 +1467,9 @@ const DisplayProfile = ({ user_id, navigation }) => {
 
                 if (rawList.length === 0) return "N/A";
 
-                const isShort = rawList.length > 2;
-
                 return rawList.map(s => {
                   const clean = s.toLowerCase();
-                  if (isShort) {
-                    return clean.slice(0, 3).charAt(0).toUpperCase() + clean.slice(1, 3);
-                  } else {
-                    return clean.charAt(0).toUpperCase() + clean.slice(1);
-                  }
+                  return clean.charAt(0).toUpperCase() + clean.slice(1);
                 }).join(", ");
               })()}
             </Text>
@@ -1361,7 +1487,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
           />
         </View>
 
-        <View style={{ marginTop: 20 }}>
+        <View style={{ marginTop: 6 }}>
           <ListItems
             name={'Clinic Issues'}
             data={
@@ -1373,7 +1499,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
             }
           />
         </View>
-        <View style={{ marginTop: 20 }}>
+        <View style={{ marginTop: 6 }}>
           <ListItems
             name={'Membership'}
             data={
@@ -1385,13 +1511,13 @@ const DisplayProfile = ({ user_id, navigation }) => {
             }
           />
         </View>
-        <View style={{ marginTop: 24 }}>
+        <View style={{ marginTop: 10 }}>
           <Text
             style={{
-              fontSize: textScale(26),
+              fontSize: textScale(22),
               fontWeight: '700',
               color:
-                colorScheme === 'light' ? appColors?.black : appColors?.white,
+                colorScheme === 'light' ? '#000000' : '#FFFFFF',
             }}
           >
             About
@@ -1399,19 +1525,20 @@ const DisplayProfile = ({ user_id, navigation }) => {
           <View style={{ flex: 1 }}>
             <Text
               style={{
-                fontSize: textScale(15),
+                fontSize: textScale(13),
                 fontWeight: '400',
-                lineHeight: 22,
-                marginTop: 4,
+                lineHeight: 19,
+                marginTop: 8,
                 color:
                   colorScheme === 'light'
-                    ? appColors?.black
-                    : appColors?.white,
+                    ? '#374151'
+                    : '#D1D5DB',
               }}
             >
               {doctorProfile?.about || 'No information available'}
             </Text>
           </View>
+
           <View
             style={{
               borderBottomColor: appColors?.listcolor || '#E5E5EA',
@@ -1426,7 +1553,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
               paddingHorizontal: 0,
               flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'flex-start',
               width: '100%',
             }}
           >
@@ -1478,50 +1605,38 @@ const DisplayProfile = ({ user_id, navigation }) => {
 export default DisplayProfile;
 
 const ActivityView = ({ colorScheme }) => {
+  const isLight = colorScheme === 'light';
   return (
-    <View style={{ marginTop: 30 }}>
+    <View style={{ marginTop: 26 }}>
       <Text
         style={{
-          fontSize: textScale(30),
+          fontSize: textScale(22),
           fontWeight: '700',
-          color: colorScheme === 'light' ? appColors?.black : appColors?.white,
+          color: isLight ? '#000000' : '#FFFFFF',
         }}
       >
         Activity
       </Text>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <View
-          style={{
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            marginTop: 25,
-            marginLeft: 27,
-          }}
-        >
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          paddingHorizontal: 16,
+          marginTop: 18,
+        }}
+      >
+        <View style={{ alignItems: 'center' }}>
           <Text style={styles.activityTextColor}>776</Text>
-          <Image style={{ marginTop: 18 }} source={imagePath.Activitypaper} />
+          <Image style={{ marginTop: 8 }} source={imagePath.Activitypaper} />
         </View>
-        <View
-          style={{
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            marginTop: 25,
-          }}
-        >
+        <View style={{ alignItems: 'center' }}>
           <Text style={styles.activityTextColor}>23</Text>
-          <Image style={{ marginTop: 18 }} source={imagePath.Activityattach} />
+          <Image style={{ marginTop: 8 }} source={imagePath.Activityattach} />
         </View>
-        <View
-          style={{
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            marginTop: 25,
-            marginRight: 27,
-          }}
-        >
+        <View style={{ alignItems: 'center' }}>
           <Text style={styles.activityTextColor}>Yes</Text>
           <Image
-            style={{ marginTop: 18 }}
+            style={{ marginTop: 8 }}
             source={imagePath.Activitycomputer}
           />
         </View>
@@ -1537,30 +1652,29 @@ const styles = StyleSheet.create({
   },
   displayImage: {
     width: '100%',
-    height: 375,
+    height: 310,
     resizeMode: 'cover',
-    borderBottomLeftRadius: 25,
-    borderBottomRightRadius: 25,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
   mainView: {
     width: '100%',
-    height: 375,
+    height: 310,
     resizeMode: 'cover',
-    borderBottomLeftRadius: 25,
-    borderBottomRightRadius: 25,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
       height: 2,
     },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.15,
     shadowRadius: 3.84,
-
-    elevation: 5,
+    elevation: 4,
   },
   activityTextColor: {
-    fontSize: textScale(26),
-    fontWeight: '500',
+    fontSize: textScale(22),
+    fontWeight: '600',
     color: appColors.pink,
     fontFamily: fonts.SF_Black,
   },
@@ -1569,12 +1683,12 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   placeholderStyle: {
-    fontSize: textScale(16),
+    fontSize: textScale(15),
     color: appColors?.gray,
   },
   inputSearchStyle: {
     height: 40,
-    fontSize: textScale(16),
+    fontSize: textScale(15),
   },
   scrollView: {
     flex: 1,
@@ -1595,15 +1709,16 @@ const styles = StyleSheet.create({
   },
   profileImageContainer: {
     position: 'relative',
-    width: 70,
-    height: 70,
-    borderRadius: 35,
+    width: 64,
+    height: 64,
+    borderRadius: 14,
     overflow: 'hidden',
+    backgroundColor: '#F3F4F6',
   },
   profileImage: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
+    width: 64,
+    height: 64,
+    borderRadius: 14,
     resizeMode: 'cover',
   },
   checkmarkText: {
@@ -1630,9 +1745,9 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   imageThumbnail: {
-    height: 48,
-    width: 48,
-    borderRadius: 10,
+    height: 44,
+    width: 44,
+    borderRadius: 8,
   },
   deleteButton: {
     position: 'absolute',
@@ -1644,7 +1759,7 @@ const styles = StyleSheet.create({
   },
   // Cover Photo Section Styles
   coverPhotoSection: {
-    marginBottom: 10,
+    marginBottom: 0,
   },
   sectionLabel: {
     fontSize: textScale(16),
@@ -1660,8 +1775,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
     paddingVertical: 8,
     paddingHorizontal: 15,
-    borderBottomLeftRadius: 25,
-    borderBottomRightRadius: 25,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
   overlayText: {
     color: 'white',
@@ -1672,7 +1787,6 @@ const styles = StyleSheet.create({
   // Profile Photo Section Styles
   profilePhotoSection: {
     alignItems: 'center',
-    marginRight: 15,
   },
   profilePhotoLabel: {
     fontSize: textScale(12),
@@ -1686,9 +1800,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    paddingVertical: 4,
-    borderBottomLeftRadius: 35,
-    borderBottomRightRadius: 35,
+    paddingVertical: 3,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
   },
   profileOverlayText: {
     color: 'white',
@@ -1696,22 +1810,74 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     textAlign: 'center',
   },
+  customMarkerContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customMarkerPin: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FF2D78',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 3,
+    elevation: 5,
+  },
+  customMarkerInnerCircle: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#FFFFFF',
+  },
+  customMarkerArrow: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderTopWidth: 6,
+    borderStyle: 'solid',
+    backgroundColor: 'transparent',
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: '#FF2D78',
+    marginTop: -1,
+  },
 });
 
 const displayMultipleValue = (arrayOfValues, colorScheme) => {
   const isDark = colorScheme === 'dark' || colorScheme === 'justDark';
-  const textColor = isDark ? appColors?.white || '#FFFFFF' : appColors?.black || '#0F172A';
+  const textColor = isDark ? appColors?.white || '#FFFFFF' : '#1F2937';
+  if (!arrayOfValues || arrayOfValues.length === 0) {
+    return (
+      <Text
+        style={{
+          color: textColor,
+          fontWeight: '400',
+          fontSize: textScale(13.5),
+        }}
+      >
+        N/A
+      </Text>
+    );
+  }
   return arrayOfValues?.map((item, index) => (
     <React.Fragment key={index}>
       <Text
         style={{
           color: textColor,
           fontWeight: '400',
+          fontSize: textScale(13.5),
         }}
       >
         {item}
       </Text>
-      {index < arrayOfValues?.length - 1 && <Text style={{ color: textColor }}>, </Text>}
+      {index < arrayOfValues?.length - 1 && <Text style={{ color: textColor, fontSize: textScale(13.5) }}>, </Text>}
     </React.Fragment>
   ));
 };

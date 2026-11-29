@@ -5,9 +5,13 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import { getApiMethod } from '../../utils/commonFunction';
 
-export const getDoctorsCardHit = createAsyncThunk('doctor/getCard', async () => {
-  const response = await getApiMethod('/doctor/doctors-card');
-  return response.data;
+export const getDoctorsCardHit = createAsyncThunk('doctor/getCard', async (_, { rejectWithValue }) => {
+  try {
+    const response = await getApiMethod('/doctor/doctors-card', { showGlobalLoader: false });
+    return response?.data || response || {};
+  } catch (error) {
+    return rejectWithValue(error?.response?.data || error?.message || 'Failed to fetch doctor card');
+  }
 });
 
 const doctorSlice = createSlice({
@@ -65,9 +69,20 @@ const doctorSlice = createSlice({
   },
   extraReducers: builder => {
     builder
-      .addCase(getDoctorsCardHit.pending, state => { state.card.isLoading = true; })
-      .addCase(getDoctorsCardHit.fulfilled, (state, action) => { state.card.isLoading = false; state.card.data = action.payload; })
-      .addCase(getDoctorsCardHit.rejected, state => { state.card.isLoading = false; state.card.isError = true; });
+      .addCase(getDoctorsCardHit.pending, state => {
+        if (!state.card) state.card = {};
+        state.card.isLoading = true;
+      })
+      .addCase(getDoctorsCardHit.fulfilled, (state, action) => {
+        if (!state.card) state.card = {};
+        state.card.isLoading = false;
+        state.card.data = action.payload || {};
+      })
+      .addCase(getDoctorsCardHit.rejected, state => {
+        if (!state.card) state.card = {};
+        state.card.isLoading = false;
+        state.card.isError = true;
+      });
   },
 });
 

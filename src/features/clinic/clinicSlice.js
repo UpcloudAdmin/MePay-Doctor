@@ -85,7 +85,7 @@ export const getClinicNameHit = createAsyncThunk(
 
 export const clinicWorking = createAsyncThunk('clinic/setWorkingDays', async (body, { rejectWithValue }) => {
   try {
-    const response = await getPostMethod('/doctor/clinic-working-days', body?.data);
+    const response = await getPostMethod('/doctor/clinic-working-days', body?.data, false);
     const isSuccess =
       (response?.status === 'success' || response?.statusCode === 200 || response?.status === 200) &&
       response?.statusCode !== 400 &&
@@ -93,8 +93,16 @@ export const clinicWorking = createAsyncThunk('clinic/setWorkingDays', async (bo
       response?.statusCode !== 500;
 
     if (isSuccess) {
-      CustomMessage(response?.message || 'Working days updated successfully!', 'success');
-      body?.refData && body?.refData.current.close();
+      const defaultSuccessMsg =
+        body?.data?.dayType === 'Holiday'
+          ? 'Holiday declared successfully!'
+          : body?.data?.dayType === 'EmergencyDeclared'
+          ? 'Emergency mode is activated'
+          : body?.data?.dayType === 'EmergencyStopped'
+          ? 'Emergency mode is deactivated'
+          : 'Working days updated successfully!';
+      CustomMessage(response?.message || defaultSuccessMsg, 'success');
+      body?.refData && body?.refData.current?.close && body?.refData.current.close();
       return response;
     } else {
       const errorMsg = response?.data?.message || response?.message || 'Failed to update working days';

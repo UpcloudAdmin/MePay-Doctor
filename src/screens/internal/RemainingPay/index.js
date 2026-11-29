@@ -6,7 +6,10 @@ import {
   TouchableOpacity,
   Image,
 } from "react-native";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import moment from "moment";
+import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId, pickJoiningDate } from "../../../utils/clinicHelper";
 import ScreenWrapper from "../../../components/ScreenWrapper";
 import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
@@ -34,53 +37,184 @@ const RemainingPay = ({ navigation }) => {
     border: isDark ? "#333333" : "#E0E0E0",
     divider: isDark ? "#222222" : "#F0F0F0",
     headerBg: isDark ? appColors.darkGray : effectiveHeaderColor,
-    blueText: isDark ? "#4A90E2" : "#007AFF",
+    blueText: isDark ? "#4A90E2" : "#0B4398",
   };
 
-  const monthlyData = [
-    {
-      month: "December - Mon 17",
-      total: "- ₹334",
-      color: "#F44336",
-      status: "negative",
-      details: [
-        { day: "30 Wed", amount: "₹ 720", color: "#4CAF50", type: "Cash" },
-        { day: "29 Tue", amount: "₹ 320", color: "#4CAF50", type: "Cash" },
-        { day: "28 Mon", amount: "₹ 420", color: "#4CAF50", type: "Cash" },
-        {
-          day: "27 Sun - D. Emergency",
-          amount: "- ₹ 26.23",
-          color: "#F44336",
-          type: "Penalty",
-        },
-        { day: "26 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-        { day: "25 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-        { day: "24 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-        { day: "23 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-        { day: "22 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-        { day: "21 Sat", amount: "₹ 1,320", color: "#4CAF50", type: "Cash" },
-      ],
-    },
-    {
-      month: "November - Mon 16",
-      total: "- ₹1,234",
-      color: "#F44336",
-      status: "negative",
-    },
-    {
-      month: "October - Mon 15",
-      total: "₹ 2,456",
-      color: "#4CAF50",
-      status: "positive",
-    },
-  ];
+  const [summary, setSummary] = useState(null); // overview.remainingPay
+  const [joiningDate, setJoiningDate] = useState("-");
+  const [monthlyData, setMonthlyData] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [clinicId, setClinicId] = useState(null);
 
-  const toggleMonthExpansion = (month) => {
-    setExpandedMonths((prev) => ({
-      ...prev,
-      [month]: !prev[month],
-    }));
+  const MONTH_NAMES = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+
+  const toNumber = (v) => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(String(v).replace(/[₹,\s]/g, ""));
+    return Number.isFinite(n) ? n : null;
   };
+
+  const formatAmount = (v) => {
+    const n = toNumber(v);
+    if (n === null) return typeof v === "string" ? v : "₹ 0";
+    return `${n < 0 ? "- " : ""}₹ ${Math.abs(n).toLocaleString("en-IN")}`;
+  };
+
+  const statusFor = (v) => {
+    const n = toNumber(v);
+    if (n === null) return "default";
+    return n < 0 ? "negative" : "positive";
+  };
+
+  const getMonthNumYear = (item) => {
+    let monthNum = Number(item?.monthNum ?? item?.monthNumber ?? item?.month);
+    if (!Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) {
+      const name = String(item?.monthName || item?.label || item?.month || "").toLowerCase();
+      const idx = MONTH_NAMES.findIndex((m) => name.includes(m));
+      monthNum = idx >= 0 ? idx + 1 : new Date().getMonth() + 1;
+    }
+    let year = Number(item?.year);
+    if (!Number.isFinite(year)) {
+      const m = String(item?.monthName || item?.month || "").match(/\b(20\d{2})\b/);
+      year = m ? Number(m[1]) : new Date().getFullYear();
+    }
+    return { monthNum, year };
+  };
+
+  useEffect(() => {
+    loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const cid = await resolveClinicId();
+      setClinicId(cid);
+      if (!cid) return;
+      const q = `clinicId=${encodeURIComponent(cid)}`;
+      const [overviewRes, historyRes] = await Promise.all([
+        getApiMethod(`/dashboard/overview?${q}`, { showGlobalLoader: false }),
+        getApiMethod(`/dashboard/appointments-history?${q}`, { showGlobalLoader: false }),
+      ]);
+
+      // Summary card ← overview.remainingPay
+      const rp = overviewRes?.data?.remainingPay;
+      if (rp && typeof rp === "object") setSummary(rp);
+
+      // Joining date
+      const doj = pickJoiningDate(historyRes) || pickJoiningDate(overviewRes);
+      if (doj) {
+        const m = moment(doj, moment.ISO_8601, true);
+        setJoiningDate(m.isValid() ? m.format("DD ddd, MMM YY") : String(doj));
+      }
+
+      // Month list ← appointments-history
+      const d = historyRes?.data;
+      let rows = Array.isArray(d) ? d : d?.months || d?.appointmentsHistory || d?.history || d?.data || [];
+      if (!Array.isArray(rows)) rows = [];
+      setMonthlyData(
+        rows
+          .filter((r) => r && typeof r === "object")
+          .map((r, i) => {
+            const { monthNum, year } = getMonthNumYear(r);
+            const label =
+              r.rowLabel ||
+              (r.monthName && r.dayName && r.dayOfMonth
+                ? `${r.monthName} - ${r.dayName} ${r.dayOfMonth}`
+                : r.monthName || r.label || moment({ year, month: monthNum - 1 }).format("MMMM"));
+            const totalRaw =
+              r.remainingAmount ?? r.remaining ?? r.balance ?? r.settlementBalance ?? null;
+            return {
+              key: `${monthNum}_${year}_${i}`,
+              month: label,
+              monthNum,
+              year,
+              total: totalRaw !== null ? formatAmount(totalRaw) : "",
+              status: statusFor(totalRaw),
+              details: null,
+              loaded: false,
+            };
+          })
+      );
+    } catch (e) {
+      console.log("Error loading remaining pay:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Expanding a month loads earnings-summary (month total) + appointments-detail (day rows).
+  const loadMonth = async (item) => {
+    if (!clinicId || item.loaded) return;
+    try {
+      const q = `clinicId=${encodeURIComponent(clinicId)}`;
+      const [sumRes, detRes] = await Promise.all([
+        getApiMethod(
+          `/dashboard/earnings-summary?${q}&month=${item.monthNum}&year=${item.year}`,
+          { showGlobalLoader: false }
+        ),
+        getApiMethod(`/dashboard/appointments-detail/${item.monthNum}/${item.year}?${q}`, {
+          showGlobalLoader: false,
+        }),
+      ]);
+
+      const sum = sumRes?.data?.summary || sumRes?.data || {};
+      const monthTotal =
+        sum?.remainingPay ?? sum?.remaining ?? sum?.balance ?? sum?.settlementBalance ??
+        sum?.netEarnings ?? sum?.totalEarnings ?? sum?.total ?? null;
+
+      const dd = detRes?.data || {};
+      let raw = Array.isArray(dd) ? dd : dd.details || dd.days || dd.weeks || dd.events || [];
+      if (Array.isArray(raw) && raw[0] && Array.isArray(raw[0].days)) {
+        raw = raw.flatMap((w) => w.days || []);
+      }
+      const details = (Array.isArray(raw) ? raw : [])
+        .map((day) => {
+          const amt = day?.amount ?? day?.earnings ?? day?.netAmount ?? day?.total ?? null;
+          if (amt === null) return null;
+          const dayLabel =
+            day?.dayLabel ||
+            (day?.day !== undefined && day?.dayName ? `${day.day} ${day.dayName}` : null) ||
+            (day?.date && moment(day.date).isValid() ? moment(day.date).format("DD ddd") : String(day?.day ?? ""));
+          const event = day?.dismissalTypeDisplay || day?.event || "";
+          const n = toNumber(amt);
+          return {
+            day: event && event !== "D. Working" ? `${dayLabel} - ${event}` : dayLabel,
+            amount: formatAmount(amt),
+            color: n !== null && n < 0 ? "#F44336" : "#4CAF50",
+            type: day?.paymentType || day?.paymentMode || day?.type || (n !== null && n < 0 ? "Penalty" : "Cash"),
+          };
+        })
+        .filter(Boolean);
+
+      setMonthlyData((prev) =>
+        prev.map((m) =>
+          m.key === item.key
+            ? {
+                ...m,
+                loaded: true,
+                details,
+                total: monthTotal !== null ? formatAmount(monthTotal) : m.total,
+                status: monthTotal !== null ? statusFor(monthTotal) : m.status,
+              }
+            : m
+        )
+      );
+    } catch (e) {
+      console.log("Error loading remaining pay month:", e);
+    }
+  };
+
+  const toggleMonthExpansion = (item) => {
+    const willExpand = !expandedMonths[item.key];
+    setExpandedMonths((prev) => ({ ...prev, [item.key]: willExpand }));
+    if (willExpand) loadMonth(item);
+  };
+
+  const cashBalance = summary?.cashBalance ?? summary?.cash;
+  const penaltyBalance = summary?.penaltyBalance ?? summary?.penalty;
+  const totalRemaining = summary?.amount ?? summary?.total ?? summary?.remaining;
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -125,45 +259,55 @@ const RemainingPay = ({ navigation }) => {
           />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{t("translation.remainingPay") || "Remaining Pay"}</Text>
-        <View style={styles.headerRight}>
-          <Text style={styles.dateText}>{localizeDateString("23 Wed, Jan 25", t)}</Text>
-        </View>
       </View>
       <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false}>
 
 
         {/* Date of Joining */}
-        <View style={styles.dateOfJoiningContainer}>
-          <Text style={styles.dateOfJoiningText}>{t("translation.dateOfJoining") || "Date of joining"}</Text>
+        <View style={[styles.dateOfJoiningContainer, { borderBottomColor: theme.border }]}>
+          <Text style={[styles.dateOfJoiningText, { color: theme.blueText }]}>{t("translation.dateOfJoining") || "Date of joining"}</Text>
+          <Text style={[styles.dateOfJoiningValue, { color: theme.textSecondary }]}>
+            {joiningDate === "-" ? "-" : localizeDateString(joiningDate, t)}
+          </Text>
         </View>
 
         {/* Summary Card */}
         <View style={[styles.summaryCard, { backgroundColor: theme.cardBackground, borderColor: theme.cardBorder }]}>
-          <View style={styles.summaryRow}>
-            <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t("translation.cashBalance") || "Cash Balance"}</Text>
-            <Text style={[styles.summaryValue, { color: theme.text }]}>₹ 8,456</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t("translation.penaltyBalance") || "Penalty Balance"}</Text>
-            <Text style={[styles.summaryValue, { color: "#F44336" }]}>
-              - ₹ 8,790
-            </Text>
-          </View>
+          {cashBalance !== undefined && (
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t("translation.cashBalance") || "Cash Balance"}</Text>
+              <Text style={[styles.summaryValue, { color: theme.text }]}>{formatAmount(cashBalance)}</Text>
+            </View>
+          )}
+          {penaltyBalance !== undefined && (
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t("translation.penaltyBalance") || "Penalty Balance"}</Text>
+              <Text style={[styles.summaryValue, { color: "#F44336" }]}>{formatAmount(penaltyBalance)}</Text>
+            </View>
+          )}
           <View style={[styles.summaryRow, styles.totalRow, { borderTopColor: theme.border }]}>
             <Text style={[styles.totalLabel, { color: theme.text }]}>{t("translation.totalRemaining") || "Total Remaining"}</Text>
-            <Text style={[styles.totalValue, { color: "#F44336" }]}>
-              - ₹ 334
+            <Text style={[styles.totalValue, { color: getStatusColor(statusFor(totalRemaining)) }]}>
+              {formatAmount(totalRemaining ?? 0)}
             </Text>
           </View>
         </View>
 
         {/* Monthly Data List */}
         <View style={styles.monthlyDataContainer}>
-          {monthlyData.map((item, index) => (
-            <View key={index} style={styles.monthItem}>
+          {isLoading && (
+            <Text style={[styles.footerText, { color: theme.textMuted, textAlign: "center", marginVertical: 20 }]}>Loading...</Text>
+          )}
+          {!isLoading && monthlyData.length === 0 && (
+            <Text style={[styles.footerText, { color: theme.textMuted, textAlign: "center", marginVertical: 20 }]}>
+              {t("translation.noData") || "No data available"}
+            </Text>
+          )}
+          {monthlyData.map((item) => (
+            <View key={item.key} style={styles.monthItem}>
               <TouchableOpacity
                 style={[styles.monthHeader, { borderBottomColor: theme.divider }]}
-                onPress={() => toggleMonthExpansion(item.month)}
+                onPress={() => toggleMonthExpansion(item)}
               >
                 <Text
                   style={[
@@ -184,7 +328,7 @@ const RemainingPay = ({ navigation }) => {
                   </Text>
                   <Image
                     source={
-                      expandedMonths[item.month]
+                      expandedMonths[item.key]
                         ? imagePath.chevronUp
                         : imagePath.chevron
                     }
@@ -197,7 +341,12 @@ const RemainingPay = ({ navigation }) => {
               </TouchableOpacity>
 
               {/* Expanded Details */}
-              {expandedMonths[item.month] && item.details && (
+              {expandedMonths[item.key] && item.loaded && item.details?.length === 0 && (
+                <Text style={[styles.footerText, { color: theme.textMuted, marginVertical: 10 }]}>
+                  {t("translation.noData") || "No data available"}
+                </Text>
+              )}
+              {expandedMonths[item.key] && item.details && item.details.length > 0 && (
                 <View style={styles.expandedContent}>
                   {/* Daily Details */}
                   <View style={styles.dailyDetails}>
@@ -253,9 +402,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 10,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
     backgroundColor: appColors.brown,
   },
   backButton: {
@@ -268,8 +417,8 @@ const styles = StyleSheet.create({
     tintColor: "#FFFFFF",
   },
   headerTitle: {
-    fontSize: textScale(24),
-    fontWeight: "bold",
+    fontSize: textScale(20),
+    fontWeight: "600",
     color: "#FFFFFF",
     flex: 1,
   },
@@ -282,8 +431,16 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   dateOfJoiningContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     paddingHorizontal: 20,
     paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  dateOfJoiningValue: {
+    fontSize: textScale(15),
+    fontWeight: "500",
   },
   dateOfJoiningText: {
     fontSize: textScale(16),

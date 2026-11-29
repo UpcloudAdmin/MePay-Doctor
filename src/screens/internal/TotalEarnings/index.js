@@ -14,6 +14,7 @@ import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId } from "../../../utils/clinicHelper";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import { appColors } from "../../../utils/appColors";
 import CustomLoader from "../../../components/customLoader";
@@ -53,6 +54,47 @@ const TotalEarnings = ({ navigation }) => {
 
 
   const [monthlyData, setMonthlyData] = useState([]);
+  const [earningsSummary, setEarningsSummary] = useState({}); // { [monthKey]: summaryObject }
+
+  // API: GET /dashboard/earnings-summary?clinicId=&month=&year=
+  const fetchEarningsSummary = async (item, clinicId) => {
+    try {
+      const { monthNum, year } = getMonthAndYear(item);
+      const res = await getApiMethod(
+        `/dashboard/earnings-summary?clinicId=${encodeURIComponent(clinicId)}&month=${monthNum}&year=${year}`,
+        { showGlobalLoader: false }
+      );
+      console.log("Earnings Summary API Response:", res);
+      const data = res?.data?.summary || res?.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        setEarningsSummary((prev) => ({ ...prev, [item.month]: data }));
+      }
+    } catch (e) {
+      console.log("Error fetching earnings summary:", e);
+    }
+  };
+
+  const humanizeKey = (key) =>
+    String(key)
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/_/g, " ")
+      .replace(/^./, (c) => c.toUpperCase());
+
+  const SUMMARY_SKIP_KEYS = /^(_id|id|clinicId|doctorId|month|year|createdAt|updatedAt|__v)$/i;
+  const AMOUNT_KEY = /amount|earning|pay|fee|commission|total|cash|online|settle|balance|revenue|income/i;
+
+  const getSummaryRows = (summary) =>
+    Object.entries(summary || {})
+      .filter(([k, v]) => !SUMMARY_SKIP_KEYS.test(k) && (typeof v === "number" || typeof v === "string"))
+      .slice(0, 8)
+      .map(([k, v]) => {
+        const num = Number(v);
+        const isAmount = typeof v === "number" && AMOUNT_KEY.test(k) && !/count|appt|appointment/i.test(k);
+        const value = isAmount && Number.isFinite(num)
+          ? `${num < 0 ? "- " : ""}₹ ${Math.abs(num).toLocaleString("en-IN")}`
+          : String(v);
+        return { label: humanizeKey(k), value, negative: Number.isFinite(num) && num < 0 };
+      });
 
   const filters = ["All", "1/2 Day", "Full Day Holiday", "Emergency"];
   const [activeFilter, setActiveFilter] = useState("All");
@@ -137,7 +179,7 @@ const TotalEarnings = ({ navigation }) => {
       if (match) {
         year = parseInt(match[1], 10);
       } else {
-        year = 2026;
+        year = new Date().getFullYear();
       }
     }
 
@@ -147,9 +189,10 @@ const TotalEarnings = ({ navigation }) => {
   const fetchAppointmentsHistory = async () => {
     try {
       setIsLoading(true);
-      const clinicId = await AppStorage.getSelectedClinicId();
+      const clinicId = await resolveClinicId();
+      if (!clinicId) setDateOfJoining("-");
       if (clinicId) {
-        const res = await getApiMethod(`/dashboard/appointments-history?clinicId=${clinicId}`);
+        const res = await getApiMethod(`/dashboard/appointments-history?clinicId=${encodeURIComponent(clinicId)}`);
         console.log("Appointments History API Response:", res);
 
         let data = res?.data || res;
@@ -167,7 +210,7 @@ const TotalEarnings = ({ navigation }) => {
             setDateOfJoining(doj); // fallback to raw if not valid
           }
         } else {
-          setDateOfJoining("23 Wed, Jan 25"); // fallback
+          setDateOfJoining("-");
         }
 
         let rawHistory = [];
@@ -341,10 +384,11 @@ const TotalEarnings = ({ navigation }) => {
 
     if (isExpanding) {
       try {
-        const clinicId = await AppStorage.getSelectedClinicId();
+        const clinicId = await resolveClinicId();
         if (clinicId) {
+          fetchEarningsSummary(item, clinicId);
           const { monthNum, year } = getMonthAndYear(item);
-          const apiUrl = `/dashboard/appointments-detail/${monthNum}/${year}?clinicId=${clinicId}`;
+          const apiUrl = `/dashboard/appointments-detail/${monthNum}/${year}?clinicId=${encodeURIComponent(clinicId)}`;
           console.log("Fetching Appointments Details API:", apiUrl);
 
           const res = await getApiMethod(apiUrl);
@@ -640,7 +684,7 @@ const TotalEarnings = ({ navigation }) => {
         {isAnyMonthExpanded ? (
           <View style={[styles.dateFilterContainer, { borderBottomColor: theme.border }]}>
             <TouchableOpacity style={[styles.dateSelector, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-              <Text style={[styles.dateText, { color: theme.textSecondary }]}>{localizeDateString(Object.keys(expandedMonths).find(k => expandedMonths[k] === true) || "December, 26", t)}</Text>
+              <Text style={[styles.dateText, { color: theme.textSecondary }]}>{localizeDateString(Object.keys(expandedMonths).find(k => expandedMonths[k] === true) || "", t)}</Text>
               <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted }]} />
             </TouchableOpacity>
             <View style={styles.filterButtons}>
@@ -656,7 +700,7 @@ const TotalEarnings = ({ navigation }) => {
                 onPress={() => setSortOrder(prev => prev === "asc" ? "desc" : "asc")}
               >
                 <Text style={[styles.filterButtonText, { color: theme.textSecondary }]}>{t("translation.sort") || "Sort"}</Text>
-                <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted, transform: [{ rotate: sortOrder === "asc" ? "180deg" : "0deg" }] }]} />
+                <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.textMuted, transform: [{ rotate: sortOrder === "asc" ? "-90deg" : "90deg" }] }]} />
               </TouchableOpacity>
             </View>
           </View>
@@ -729,9 +773,21 @@ const TotalEarnings = ({ navigation }) => {
               {/* Expanded Details */}
               {expandedMonths[item.month] && item.details && (
                 <View style={styles.expandedContent}>
+                  {/* Earnings Summary (from /dashboard/earnings-summary) */}
+                  {getSummaryRows(earningsSummary[item.month]).length > 0 && (
+                    <View style={[styles.summaryBox, { borderColor: theme.border, backgroundColor: theme.cardBackground }]}>
+                      {getSummaryRows(earningsSummary[item.month]).map((row) => (
+                        <View key={row.label} style={styles.summaryRow}>
+                          <Text style={[styles.summaryLabel, { color: theme.textMuted }]}>{row.label}</Text>
+                          <Text style={[styles.summaryValue, { color: row.negative ? "#F44336" : theme.text }]}>{row.value}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                   {/* Filters */}
                   {showPillFilters && (
                     <View style={styles.filterContainer}>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollContent}>
                       <View style={[styles.filterBar, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
                         {filters.map((filter) => (
                           <TouchableOpacity
@@ -754,6 +810,7 @@ const TotalEarnings = ({ navigation }) => {
                         </TouchableOpacity>
                       ))}
                     </View>
+                      </ScrollView>
                   </View>
                   )}
 
@@ -827,9 +884,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
     backgroundColor: appColors.brown,
   },
   backButton: {
@@ -842,11 +899,10 @@ const styles = StyleSheet.create({
     tintColor: "#FFFFFF",
   },
   headerTitle: {
-    fontSize: textScale(22),
+    fontSize: textScale(20),
     fontWeight: "600",
     color: "#FFFFFF",
     flex: 1,
-    marginLeft: 4,
   },
   infoButton: {
     padding: 4,
@@ -999,12 +1055,37 @@ const styles = StyleSheet.create({
     fontSize: textScale(14),
     fontWeight: "500",
   },
+  summaryBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 5,
+  },
+  summaryLabel: {
+    fontSize: textScale(13),
+  },
+  summaryValue: {
+    fontSize: textScale(14),
+    fontWeight: "600",
+  },
   expandedContent: {
     paddingVertical: 15,
   },
   filterContainer: {
     alignItems: "center",
     marginBottom: 20,
+  },
+  filterScrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: 4,
   },
   filterBar: {
     flexDirection: "row",

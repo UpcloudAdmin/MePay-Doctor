@@ -94,7 +94,7 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
             .then(supported => {
               if (supported) Linking.openURL(storeUrl);
             })
-            .catch(() => {});
+            .catch(() => { });
         }, 600);
       } else {
         CustomMessage(
@@ -268,8 +268,8 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
                 rating > 0
                   ? styles.submitButtonActive
                   : isDark
-                  ? styles.submitButtonDisabledDark
-                  : styles.submitButtonDisabledLight,
+                    ? styles.submitButtonDisabledDark
+                    : styles.submitButtonDisabledLight,
               ]}
               onPress={handleSubmit}
               disabled={isSubmitting}

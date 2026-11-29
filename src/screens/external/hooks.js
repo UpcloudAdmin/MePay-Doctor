@@ -2,8 +2,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import React from 'react';
 
 function padMonthStart(monthData) {
-  const firstDayOfWeek = monthData[0].day;
-  const emptySlotsCount = (new Date(monthData[0].date).getDay() + 1) % 7;
+  if (!monthData || monthData.length === 0) return monthData;
+  const firstDate = new Date(monthData[0].date + 'T12:00:00');
+  const emptySlotsCount = firstDate.getDay();
 
   const emptySlots = Array.from({ length: emptySlotsCount }, (_, index) => ({
     day: null,
@@ -54,11 +55,12 @@ export const useYearData = () => {
       dates: [],
     };
 
+    const pad = n => String(n).padStart(2, '0');
     for (let day = firstDay.getDate(); day <= lastDay.getDate(); day++) {
-      const currentDate = new Date(currentYear, month, day);
+      const currentDate = new Date(currentYear, month, day, 12, 0, 0);
       monthData.dates.push({
         day: day,
-        date: currentDate.toISOString().split('T')[0], // Format as 'YYYY-MM-DD'
+        date: `${currentYear}-${pad(month + 1)}-${pad(day)}`, // Format as 'YYYY-MM-DD'
         dayOfWeek: currentDate.toLocaleDateString('en-US', {
           weekday: 'long',
         }),
@@ -96,11 +98,12 @@ export const useYearData = () => {
           dates: [],
         };
 
+        const pad = n => String(n).padStart(2, '0');
         for (let day = firstDay.getDate(); day <= lastDay.getDate(); day++) {
-          const currentDate = new Date(currentYear, month, day);
+          const currentDate = new Date(currentYear, month, day, 12, 0, 0);
           monthData.dates.push({
             day: day,
-            date: currentDate.toISOString().split('T')[0], // Format as 'YYYY-MM-DD'
+            date: `${currentYear}-${pad(month + 1)}-${pad(day)}`, // Format as 'YYYY-MM-DD'
             dayOfWeek: currentDate.toLocaleDateString('en-US', {
               weekday: 'long',
             }),

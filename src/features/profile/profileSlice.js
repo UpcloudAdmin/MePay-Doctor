@@ -364,9 +364,9 @@ export const getSalesAgentStageZeroHit = createAsyncThunk(
   async (options = {}, { rejectWithValue }) => {
     try {
       console.log('==========================================');
-      console.log('🚀 API ENDPOINT: GET /sales-agent/stage-zero');
+      console.log('🚀 API ENDPOINT: GET /doctor/request-agent');
       console.log('==========================================');
-      let response = await getApiMethod('/sales-agent/stage-zero', options);
+      let response = await getApiMethod('/doctor/request-agent', options);
 
       const isOk =
         response &&
@@ -374,17 +374,19 @@ export const getSalesAgentStageZeroHit = createAsyncThunk(
         !(response instanceof Error) &&
         response.statusCode !== 404 &&
         response.statusCode !== 400 &&
+        response.statusCode !== 401 &&
         response.statusCode !== 500 &&
         (response.status === 'success' || response.statusCode === 200 || response.data);
 
       if (!isOk) {
-        console.log('GET /sales-agent/stage-zero returned error/null, trying /doctor/sales-agent/stage-zero...');
+        console.log('GET /doctor/request-agent returned error/null, trying /doctor/sales-agent/stage-zero...');
         const fallbackRes = await getApiMethod('/doctor/sales-agent/stage-zero', options);
         if (
           fallbackRes &&
           !fallbackRes.isAxiosError &&
           !(fallbackRes instanceof Error) &&
           fallbackRes.statusCode !== 404 &&
+          fallbackRes.statusCode !== 401 &&
           (fallbackRes.status === 'success' || fallbackRes.statusCode === 200 || fallbackRes.data)
         ) {
           response = fallbackRes;
@@ -400,12 +402,8 @@ export const getSalesAgentStageZeroHit = createAsyncThunk(
       }
       return response || {};
     } catch (error) {
-      console.log('❌ SALES AGENT STAGE ZERO API ERROR:', error);
-      const errMsg =
-        error?.response?.data?.message ||
-        error?.message ||
-        'Failed to fetch sales agent stage zero data';
-      return rejectWithValue(errMsg);
+      console.log('Sales agent stage zero API notice (safe fallback):', error?.message || error);
+      return {};
     }
   },
 );

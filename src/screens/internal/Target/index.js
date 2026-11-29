@@ -13,6 +13,7 @@ import { textScale } from "../../../utils/responsiveStyle";
 import { imagePath } from "../../../utils/imagePath";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId } from "../../../utils/clinicHelper";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
 import { appColors } from "../../../utils/appColors";
@@ -23,7 +24,7 @@ import {
 } from "../../../utils/dateHelpers";
 
 const formatJoiningDate = (dateVal) => {
-  if (!dateVal) return "23 Wed, Jan 25";
+  if (!dateVal) return "-";
   if (
     typeof dateVal === "string" &&
     (dateVal.includes("Wed") ||
@@ -126,86 +127,8 @@ const formatDetailsByWeek = (rawDetails, monthItem) => {
         hasDropdown: !rightNote && !!valueLabel,
       };
     });
-  } else {
-    // Generate REAL calendar dates & achieved points dynamically per specific month and year
-    const year = monthItem?.year || 2026;
-    const monthNum = monthItem?.month || 9; // 1-12
-    const achieved = monthItem?.achieved || 0;
-
-    const daysInMonth = new Date(year, monthNum, 0).getDate();
-    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-    // Collect working days (Mon-Fri) for point distribution
-    const workingDays = [];
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dayOfWeek = new Date(year, monthNum - 1, d).getDay();
-      if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-        workingDays.push(d);
-      }
-    }
-
-    // Distribute month's achieved points dynamically across working days
-    const pointsMap = {};
-    if (achieved > 0 && workingDays.length > 0) {
-      let remPoints = achieved;
-      let wIdx = 0;
-      while (remPoints > 0) {
-        const dayNum = workingDays[wIdx % workingDays.length];
-        pointsMap[dayNum] = (pointsMap[dayNum] || 0) + 1;
-        remPoints--;
-        wIdx++;
-      }
-    }
-
-    // Generate day rows in descending date order (31/30 down to 1)
-    for (let day = daysInMonth; day >= 1; day--) {
-      const dateObj = new Date(year, monthNum - 1, day);
-      const dayOfWeek = dateObj.getDay();
-      const dayName = dayNames[dayOfWeek];
-      const dayLabel = `${day < 10 ? "0" + day : day} ${dayName}`;
-
-      let weekNum = 1;
-      if (day > 21) weekNum = 4;
-      else if (day > 14) weekNum = 3;
-      else if (day > 7) weekNum = 2;
-      else weekNum = 1;
-
-      const weekName = `Week ${weekNum}`;
-
-      if (dayOfWeek === 0) {
-        // Sunday
-        list.push({
-          week: weekName,
-          day: dayLabel,
-          rightNote: "default holiday.",
-          isHoliday: true,
-          hasDropdown: false,
-        });
-      } else if (dayOfWeek === 6) {
-        // Saturday
-        list.push({
-          week: weekName,
-          day: dayLabel,
-          rightNote: "d. holiday",
-          isHoliday: true,
-          hasDropdown: false,
-        });
-      } else {
-        // Weekday (Mon-Fri)
-        const pts = pointsMap[day] || 0;
-        const isEmergency = day === 14 && monthNum % 2 === 0;
-
-        list.push({
-          week: weekName,
-          day: dayLabel,
-          note: isEmergency ? "d. emergency" : "",
-          value: `${pts} Pts`,
-          isEmergency: isEmergency,
-          hasDropdown: true,
-        });
-      }
-    }
   }
+  // No per-day data from the API → show nothing rather than made-up days/points.
 
   const grouped = {};
   list.forEach((item) => {
@@ -331,7 +254,9 @@ const Target = ({ navigation }) => {
   const [monthlyData, setMonthlyData] = useState([]);
   const [missFeeData, setMissFeeData] = useState([]);
   const [rawData, setRawData] = useState("");
-  const [joiningDate, setJoiningDate] = useState("23 Wed, Jan 25");
+  const [joiningDate, setJoiningDate] = useState("-");
+  const [missFeeLoaded, setMissFeeLoaded] = useState(false);
+  const [missFeeMeta, setMissFeeMeta] = useState(null);
 
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
   const isJustDark = colorScheme === "justDark";
@@ -352,17 +277,25 @@ const Target = ({ navigation }) => {
   };
 
   useEffect(() => {
-    fetchTargetData();
+    fetchTargetData("target");
   }, []);
 
-  const fetchTargetData = async () => {
+  // Miss fee tab uses the same endpoint with view=missFee; load it the first time the tab opens.
+  useEffect(() => {
+    if (selectedTab === "Miss Fee" && !missFeeLoaded) {
+      fetchTargetData("missFee");
+    }
+  }, [selectedTab, missFeeLoaded]);
+
+  // API: GET /dashboard/target-history?clinicId=&view=target|missFee
+  const fetchTargetData = async (view = "target") => {
     try {
-      const clinicId = await AppStorage.getSelectedClinicId();
+      const clinicId = await resolveClinicId();
       if (clinicId) {
         const res = await getApiMethod(
-          `/dashboard/target-history?clinicId=${clinicId}`
+          `/dashboard/target-history?clinicId=${encodeURIComponent(clinicId)}&view=${view}`
         );
-        console.log("Target History API:", res);
+        console.log(`Target History API (${view}):`, res);
 
         let data = res?.data || res;
         setRawData(JSON.stringify(data, null, 2));
@@ -533,12 +466,20 @@ const Target = ({ navigation }) => {
         const mappedAll = Array.isArray(rawMonths)
           ? rawMonths.map(mapItem)
           : [];
-        setMonthlyData(mappedAll);
-
-        const missFeeList = mappedAll.filter(
-          (item) => item.missFeeApplied || item.missFeeStatus
-        );
-        setMissFeeData(missFeeList.length > 0 ? missFeeList : mappedAll.slice(0, 4));
+        if (view === "missFee") {
+          setMissFeeData(mappedAll);
+          setMissFeeLoaded(true);
+          const src = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+          const used =
+            src?.missFeeRemoval?.used ?? src?.removeRequestsUsed ?? src?.removalRequestsUsed;
+          const limit =
+            src?.missFeeRemoval?.limit ?? src?.removeRequestsLimit ?? src?.removalRequestsLimit;
+          setMissFeeMeta(
+            used !== undefined && limit !== undefined ? { used, limit } : null
+          );
+        } else {
+          setMonthlyData(mappedAll);
+        }
       }
     } catch (error) {
       console.log("Error fetching target data:", error);
@@ -547,8 +488,45 @@ const Target = ({ navigation }) => {
 
   const currentData = selectedTab === "Target" ? monthlyData : missFeeData;
 
-  const handleMonthPress = (item) => {
+  const MONTH_NAMES = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+  const getMonthNumYear = (item) => {
+    let monthNum = Number(item?.monthNum ?? item?.monthNumber ?? item?.month);
+    if (!Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) {
+      const name = String(item?.monthName || item?.rowLabel || "").toLowerCase();
+      const idx = MONTH_NAMES.findIndex((m) => name.includes(m));
+      monthNum = idx >= 0 ? idx + 1 : null;
+    }
+    let year = Number(item?.year);
+    if (!Number.isFinite(year)) year = new Date().getFullYear();
+    return { monthNum, year };
+  };
+
+  // Per-day breakdown comes from GET /dashboard/appointments-detail/{month}/{year}?clinicId=
+  // when target-history doesn't include it.
+  const handleMonthPress = async (item) => {
     setSelectedMonthDetail(item);
+    if (Array.isArray(item?.weeksData) && item.weeksData.length > 0) return;
+
+    try {
+      const clinicId = await resolveClinicId();
+      const { monthNum, year } = getMonthNumYear(item);
+      if (!clinicId || !monthNum) return;
+      const res = await getApiMethod(
+        `/dashboard/appointments-detail/${monthNum}/${year}?clinicId=${encodeURIComponent(clinicId)}`
+      );
+      const d = res?.data || {};
+      let raw = Array.isArray(d) ? d : d.details || d.days || d.weeks || d.events || [];
+      // Flatten [{week, days: [...]}] into day rows carrying their week.
+      if (Array.isArray(raw) && raw[0] && Array.isArray(raw[0].days)) {
+        raw = raw.flatMap((w) => (w.days || []).map((day) => ({ week: w.week, ...day })));
+      }
+      const weeksData = formatDetailsByWeek(raw, item);
+      setSelectedMonthDetail((prev) =>
+        prev && prev.monthKey === item.monthKey ? { ...prev, weeksData } : prev
+      );
+    } catch (e) {
+      console.log("Error fetching target month detail:", e);
+    }
   };
 
   const handleBackPress = () => {
@@ -865,7 +843,7 @@ const Target = ({ navigation }) => {
                 style={[styles.filterText, { color: theme.text }]}
                 numberOfLines={1}
               >
-                {selectedMonthDetail.monthName || "September"}, {String(selectedMonthDetail.year || 2026).slice(-2)}
+                {selectedMonthDetail.monthName || ""}, {String(selectedMonthDetail.year || new Date().getFullYear()).slice(-2)}
               </Text>
               <Text style={styles.dropdownArrow}>∨</Text>
             </TouchableOpacity>
@@ -1139,12 +1117,15 @@ const Target = ({ navigation }) => {
           <View style={styles.monthlyDataContainer}>
             {currentData.map((item, index) => {
               const colors = getItemColors(item, theme);
-              const isDashed =
-                item.isCurrentMonth || item.isDashed || selectedTab === "Miss Fee";
+              const isDashedRow = (row) =>
+                !!row && (row.isCurrentMonth || row.isDashed || selectedTab === "Miss Fee");
+              const isDashed = isDashedRow(item);
+              // The previous dashed row already drew a dashed line below itself; don't draw a second one on top.
+              const showTopDashed = isDashed && !isDashedRow(currentData[index - 1]);
 
               return (
-                <View key={index} style={styles.monthItem}>
-                  {isDashed && <View style={styles.dashedDivider} />}
+                <View key={item.monthKey || index} style={styles.monthItem}>
+                  {showTopDashed && <View style={styles.dashedDivider} />}
 
                   <TouchableOpacity
                     style={[
@@ -1231,10 +1212,16 @@ const Target = ({ navigation }) => {
                       <TouchableOpacity
                         style={styles.removeRequestBtn}
                         activeOpacity={0.8}
+                        onPress={() =>
+                          navigation?.navigate("RequestAgent", {
+                            preselectIssue: "Request to eliminate miss fee",
+                          })
+                        }
                       >
                         <Text style={styles.undoIcon}>⟲</Text>
                         <Text style={styles.removeRequestText}>
-                          {t("translation.requestToRemoveMissFee") || "Request to remove Miss Fee"} - 1/3
+                          {t("translation.requestToRemoveMissFee") || "Request to remove Miss Fee"}
+                          {missFeeMeta ? ` - ${missFeeMeta.used}/${missFeeMeta.limit}` : ""}
                         </Text>
                       </TouchableOpacity>
                     </View>

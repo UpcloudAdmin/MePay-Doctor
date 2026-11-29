@@ -5,6 +5,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
+  Alert,
 } from "react-native";
 import React from "react";
 import DatePicker from "react-native-date-picker";
@@ -20,6 +21,18 @@ import { useLocalization } from "../../../providers/LocalizationProvider";
 import { useState, useEffect } from "react";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
+import { resolveClinicId } from "../../../utils/clinicHelper";
+
+// API: GET /dashboard/today?clinicId=&date=&filter=CASH|ONLINE&sort=date|amount
+const TODAY_FILTERS = [
+  { label: "All", value: null },
+  { label: "Cash", value: "CASH" },
+  { label: "Online", value: "ONLINE" },
+];
+const TODAY_SORTS = [
+  { label: "Date", value: "date" },
+  { label: "Amount", value: "amount" },
+];
 import { SvgUri } from "react-native-svg";
 
 const Home = () => {
@@ -53,14 +66,19 @@ const Home = () => {
   const [todaysSummary, setTodaysSummary] = useState({ count: 0, total: "0" });
   const [isAppointmentsModalVisible, setIsAppointmentsModalVisible] = useState(false);
 
-  const fetchAppointments = async (date) => {
+  const [todayFilter, setTodayFilter] = useState(null);
+  const [todaySort, setTodaySort] = useState(null);
+
+  const fetchAppointments = async (date, filter = todayFilter, sort = todaySort) => {
     try {
-      let clinicId = await AppStorage.getSelectedClinicId();
-      const formattedDate = format(date, "yyyy-MM-dd");
-      const endpoint = clinicId
-        ? `/dashboard/today?clinicId=${clinicId}&date=${formattedDate}`
-        : `/dashboard/today?date=${formattedDate}`;
-      const res = await getApiMethod(endpoint);
+      const clinicId = await resolveClinicId();
+      const params = [];
+      if (clinicId) params.push(`clinicId=${encodeURIComponent(clinicId)}`);
+      params.push(`date=${format(date, "yyyy-MM-dd")}`);
+      if (filter) params.push(`filter=${encodeURIComponent(filter)}`);
+      if (sort) params.push(`sort=${encodeURIComponent(sort)}`);
+
+      const res = await getApiMethod(`/dashboard/today?${params.join("&")}`, { showGlobalLoader: false });
       console.log("Today's Appointments API:", res);
 
       let appointments = [];
@@ -68,15 +86,21 @@ const Home = () => {
         appointments = res.data;
       } else if (Array.isArray(res?.data?.appointments)) {
         appointments = res.data.appointments;
+      } else if (Array.isArray(res?.data?.list)) {
+        appointments = res.data.list;
       } else if (Array.isArray(res)) {
         appointments = res;
       }
 
       setTodaysAppointments(appointments);
 
+      const summary = res?.data?.summary || res?.data || {};
+      const count =
+        summary?.totalAppointments ?? summary?.totalAppts ?? summary?.count ?? appointments.length;
+      const total = summary?.totalAmount ?? summary?.amount ?? summary?.total ?? 0;
       setTodaysSummary({
-        count: res?.data?.totalAppointments !== undefined ? res.data.totalAppointments : (res?.data?.totalAppts !== undefined ? res.data.totalAppts : appointments.length),
-        total: res?.data?.totalAmount !== undefined ? res.data.totalAmount : "0"
+        count: Number.isFinite(Number(count)) ? Number(count) : appointments.length,
+        total: formatNumberWithCommas(total),
       });
     } catch (error) {
       console.log("Error fetching appointments:", error);
@@ -85,38 +109,51 @@ const Home = () => {
 
   const fetchDashboardData = async () => {
     try {
-      let clinicId = await AppStorage.getSelectedClinicId();
-      if (!clinicId) {
-        try {
-          const profileRes = await getApiMethod("/doctor/clinic/profile");
-          const clinicData = profileRes?.data?.[0] || profileRes?.data || profileRes?.[0];
-          const foundId = clinicData?.clinicId || clinicData?._id || clinicData?.id;
-          if (foundId) {
-            clinicId = String(foundId);
-            await AppStorage.setSelectedClinicId(clinicId);
-          }
-        } catch (err) {
-          console.log("Error fetching default clinic ID:", err);
-        }
-      }
-
-      const endpoint = clinicId ? `/dashboard/overview?clinicId=${clinicId}` : `/dashboard/overview`;
+      const clinicId = await resolveClinicId();
+      const endpoint = clinicId
+        ? `/dashboard/overview?clinicId=${encodeURIComponent(clinicId)}`
+        : `/dashboard/overview`;
       const res = await getApiMethod(endpoint);
       console.log("Dashboard Overview:", res);
-      if (res?.data || res) {
-        setDashboardData(res?.data || res);
+      const data = res?.data ?? (res?.target || res?.totalAppointments ? res : null);
+      // Don't overwrite the cards with an error payload ({statusCode, message}).
+      if (data && typeof data === "object") {
+        setDashboardData(data);
       }
     } catch (error) {
       console.log("Error fetching dashboard:", error);
     }
   };
 
+  // Overview only needs refreshing when the screen gains focus.
   useEffect(() => {
     if (isFocused) {
       fetchDashboardData();
-      fetchAppointments(selectedDate);
     }
-  }, [isFocused, selectedDate]);
+  }, [isFocused]);
+
+  // Appointments refresh on focus and whenever date / filter / sort changes (single call).
+  useEffect(() => {
+    if (isFocused) {
+      fetchAppointments(selectedDate, todayFilter, todaySort);
+    }
+  }, [isFocused, selectedDate, todayFilter, todaySort]);
+
+  const openFilterPicker = () => {
+    Alert.alert(t("translation.filter") || "Filter", undefined, [
+      ...TODAY_FILTERS.map((f) => ({ text: f.label, onPress: () => setTodayFilter(f.value) })),
+    ]);
+  };
+
+  const openSortPicker = () => {
+    Alert.alert(t("translation.sort") || "Sort", undefined, [
+      ...TODAY_SORTS.map((o) => ({ text: o.label, onPress: () => setTodaySort(o.value) })),
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
+
+  const filterLabel = TODAY_FILTERS.find((f) => f.value === todayFilter && f.value)?.label;
+  const sortLabel = TODAY_SORTS.find((o) => o.value === todaySort)?.label;
 
   const getMetricIcon = (metricData, defaultIcon) => {
     const apiIcon = metricData?.icon || metricData?.iconUrl || metricData?.icon_url;
@@ -298,19 +335,25 @@ const Home = () => {
           style={[styles.dateSelector, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}
           onPress={() => setIsDatePickerOpen(true)}
         >
-          <Text style={[styles.dateText, { color: theme.textSecondary }]}>{format(selectedDate, "dd EEE, MMM yy.")}</Text>
+          <Text style={[styles.dateText, { color: theme.textSecondary }]}>{format(selectedDate, "dd EEE, MMM yy")}</Text>
           <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.dropdownIcon }]} />
         </TouchableOpacity>
         <View style={styles.filterButtons}>
-          <TouchableOpacity style={[styles.filterButton, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-            <Text style={[styles.filterButtonText, { color: theme.textSecondary }]}>{t("translation.filter") || "Filter"}</Text>
+          <TouchableOpacity
+            onPress={openFilterPicker}
+            style={[styles.filterButton, { backgroundColor: theme.cardBackground, borderColor: todayFilter ? "#2563EB" : theme.border }]}
+          >
+            <Text numberOfLines={1} style={[styles.filterButtonText, { color: todayFilter ? "#2563EB" : theme.textSecondary }]}>{filterLabel || t("translation.filter") || "Filter"}</Text>
             <Image
               source={imagePath.chevron}
               style={[styles.dropdownIcon, { tintColor: theme.dropdownIcon }]}
             />
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.filterButton, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-            <Text style={[styles.filterButtonText, { color: theme.textSecondary }]}>{t("translation.sort") || "Sort"}</Text>
+          <TouchableOpacity
+            onPress={openSortPicker}
+            style={[styles.filterButton, { backgroundColor: theme.cardBackground, borderColor: todaySort ? "#2563EB" : theme.border }]}
+          >
+            <Text numberOfLines={1} style={[styles.filterButtonText, { color: todaySort ? "#2563EB" : theme.textSecondary }]}>{sortLabel || t("translation.sort") || "Sort"}</Text>
             <Image
               source={imagePath.chevron}
               style={[styles.dropdownIcon, { tintColor: theme.dropdownIcon }]}
@@ -429,7 +472,7 @@ const Home = () => {
       <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
         <Text style={styles.headerTitle}>{t("translation.doctorsDashboard") || "Dr's Dashboard"}</Text>
       </View>
-      <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 140 }}>
 
 
         {/* Dashboard Metrics */}
@@ -481,13 +524,13 @@ const Home = () => {
                       </Text>
                     </View>
                   ) : (
-                    <Text style={[styles.metricValue, { color: theme.text }]}>{metric.value}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.metricValue, { color: theme.text, flexShrink: 1, marginLeft: 8 }]}>{metric.value}</Text>
                   )}
                 </View>
                 <View style={styles.bottomRow}>
-                  <Text style={[styles.metricTitle, { color: theme.text }]}>{metric.title}</Text>
+                  <Text numberOfLines={2} style={[styles.metricTitle, { color: theme.text }]}>{metric.title}</Text>
                   <View style={styles.subtitleRow}>
-                    <Text style={[styles.metricSubtitle, { color: theme.textMuted }]}>{metric.subtitle}</Text>
+                    <Text numberOfLines={1} style={[styles.metricSubtitle, { color: theme.textMuted }]}>{metric.subtitle}</Text>
                     <Image
                       source={imagePath.chevron}
                       style={[styles.arrowIcon, { tintColor: theme.chevronColor }]}
@@ -508,7 +551,7 @@ const Home = () => {
               </Text>
             </TouchableOpacity>
             <View style={[styles.summaryPill, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-              <Text style={[styles.summaryText, { color: theme.textSecondary }]}>{todaysSummary.count} Appts | ₹ {todaysSummary.total}</Text>
+              <Text numberOfLines={1} style={[styles.summaryText, { color: theme.textSecondary }]}>{todaysSummary.count} Appts | ₹ {todaysSummary.total}</Text>
             </View>
           </View>
 
@@ -544,7 +587,6 @@ const Home = () => {
         onConfirm={(date) => {
           setIsDatePickerOpen(false);
           setSelectedDate(date);
-          fetchAppointments(date);
         }}
         onCancel={() => {
           setIsDatePickerOpen(false);
@@ -607,9 +649,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.2,
     borderColor: "#F0F0F0",
     width: "48.5%",
+    minHeight: 150,
   },
   metricCardContent: {
+    flex: 1,
     flexDirection: "column",
+    justifyContent: "space-between",
   },
   topRow: {
     flexDirection: "row",
@@ -667,6 +712,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   metricSubtitle: {
+    flex: 1,
+    marginRight: 6,
     fontSize: textScale(11),
     fontWeight: "500",
   },

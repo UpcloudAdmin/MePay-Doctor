@@ -406,7 +406,7 @@ const Account = ({ navigation }) => {
             data.verified?.email ||
             (savedVerifiedEmail &&
               savedVerifiedEmail.toLowerCase() ===
-                (freshEmail || email).toLowerCase())
+              (freshEmail || email).toLowerCase())
           );
 
           setIsMobileVerified(mobileIsVerified);
@@ -606,7 +606,7 @@ const Account = ({ navigation }) => {
 
       await Share.open({
         title: `${doctorName} QR Code`,
-        message: `Scan QR code to connect with ${doctorName}${regNo ? ` (${regNo})` : ""} on MePay / WithMe:\n${shareUrl}`,
+        message: `Scan QR code to connect with ${doctorName}${regNo ? ` (${regNo})` : ""} on MePay / MePay-Doctor:\n${shareUrl}`,
         url: qrCodeData && qrCodeData.startsWith("http") ? qrCodeData : undefined,
       });
     } catch (err) {
@@ -851,8 +851,8 @@ const Account = ({ navigation }) => {
                     ? "Edit Mobile Number"
                     : "Edit Email Address"
                   : editModalType === "mobile"
-                  ? "Verify Mobile Number"
-                  : "Verify Email Address"}
+                    ? "Verify Mobile Number"
+                    : "Verify Email Address"}
               </Text>
               <TouchableOpacity
                 onPress={handleCloseEditModal}

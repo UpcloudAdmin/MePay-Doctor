@@ -1,7 +1,9 @@
 /* @refresh reset */
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import {
+  ActivityIndicator,
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,15 +18,16 @@ import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvi
 import { textScale } from "../../../utils/responsiveStyle";
 import CustomLoader from "../../../components/customLoader";
 import CustomMessage from "../../../utils/CustomMessage";
-import { getPostMethod, openSupportEmail } from "../../../utils/commonFunction";
+import { getApiMethod, getPostMethod, openSupportEmail } from "../../../utils/commonFunction";
 import { AppStorage } from "../../../utils/mmkvStorage";
-import { useDispatch, useSelector } from "react-redux";
+import { useSelector } from "react-redux";
 import { getProfilePhoto } from "../../../utils/profileImageHelper";
 import { useLocalization } from "../../../providers/LocalizationProvider";
 import { getAppVersion, getAppVersionSync } from "../../../utils/appVersionHelper";
 import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
-import { getSalesAgentStageZeroHit } from "../../../features/profile";
+import { resolveClinicId } from "../../../utils/clinicHelper";
 
+// Fallback list, used only if /general/dropdown fails or returns nothing.
 const ISSUE_OPTIONS = [
   "General issue",
   "Technical issue",
@@ -49,17 +52,142 @@ const ISSUE_KEYS = {
   "Enquire about ban": "enquireAboutBan",
 };
 
-const RequestAgent = ({ navigation }) => {
-  const dispatch = useDispatch();
+const PAGE_LIMIT = 10;
+const DEFAULT_STATUS = "Req. in succession to assign an agent.";
+const OPEN_REQUEST_MSG =
+  "A revisit request is already open for this clinic. Please wait for it to be completed.";
+const CLOSED_STATUS_REGEX = /complet|closed|resolv|reject|cancel|done|finish/i;
+
+// A request is "open" until the backend marks it completed / closed / rejected / cancelled.
+const isOpenRequest = (r) => !!r && !CLOSED_STATUS_REGEX.test(String(r.rawStatus || r.status || ""));
+
+// ---------- response helpers (backend shapes vary across endpoints) ----------
+const isApiSuccess = (res) => {
+  if (!res || res instanceof Error || res?.isAxiosError) return false;
+  const code = Number(res?.statusCode ?? res?.code);
+  if (Number.isFinite(code) && code >= 400) return false;
+  if (res?.success === false || res?.status === "error" || res?.status === "fail") return false;
+  return (
+    res?.status === "success" ||
+    res?.success === true ||
+    code === 200 ||
+    code === 201 ||
+    res?.status === 200 ||
+    res?.status === 201
+  );
+};
+
+const getErrorMessage = (res, fallback) => {
+  const msg = res?.message || res?.data?.message || res?.error;
+  if (Array.isArray(msg)) return msg.join(", ");
+  return typeof msg === "string" && msg.trim() ? msg : fallback;
+};
+
+const getItemName = (item) => {
+  if (item == null) return "";
+  if (typeof item === "string") return item;
+  return String(
+    item?.name || item?.title || item?.label || item?.value || item?.issue || ""
+  );
+};
+
+const extractDropdown = (res) => {
+  const list =
+    res?.data?.dropdownData ||
+    res?.dropdownData ||
+    res?.data?.options ||
+    res?.data?.list ||
+    (Array.isArray(res?.data) ? res.data : null) ||
+    (Array.isArray(res) ? res : []);
+  return Array.isArray(list) ? list.map(getItemName).filter(Boolean) : [];
+};
+
+const extractList = (res) => {
+  const d = res?.data;
+  const list =
+    (Array.isArray(d) && d) ||
+    d?.requests ||
+    d?.list ||
+    d?.items ||
+    d?.docs ||
+    d?.data ||
+    res?.requests ||
+    [];
+  const pagination = d?.pagination || res?.pagination || d?.meta || {};
+  const total = Number(pagination?.total ?? d?.total ?? res?.total);
+  const totalPages = Number(pagination?.totalPages ?? pagination?.pages ?? d?.totalPages);
+  return {
+    list: Array.isArray(list) ? list : [],
+    total: Number.isFinite(total) ? total : null,
+    totalPages: Number.isFinite(totalPages) ? totalPages : null,
+  };
+};
+
+const getRequestId = (r) => r?._id || r?.id || r?.requestId;
+
+const normalizeRequest = (r) => {
+  if (!r || typeof r !== "object") return null;
+  const issues = Array.isArray(r?.issues) ? r.issues.map(getItemName).filter(Boolean) : [];
+  const agent = r?.assignedAgent || r?.agent || r?.salesAgent || null;
+  const clinic = r?.clinic || r?.clinicId;
+  return {
+    id: getRequestId(r),
+    clinicId:
+      typeof clinic === "object" && clinic !== null
+        ? String(clinic?._id || clinic?.id || clinic?.clinicId || "")
+        : clinic
+        ? String(clinic)
+        : "",
+    rawStatus: typeof r?.status === "string" ? r.status : "",
+    issues,
+    status: r?.statusLabel || r?.statusText || r?.status || DEFAULT_STATUS,
+    clinicName: r?.clinic?.name || r?.clinic?.clinicName || r?.clinicName || "",
+    agentName:
+      typeof agent === "string"
+        ? agent
+        : agent?.name || agent?.fullName || [agent?.firstName, agent?.lastName].filter(Boolean).join(" "),
+    agentPhone: typeof agent === "object" ? agent?.phone || agent?.mobile || agent?.phoneNumber : "",
+    remarks: r?.remarks || r?.note || r?.adminNote || "",
+    createdAt: r?.createdAt || r?.submittedAt || null,
+  };
+};
+
+const formatDate = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const RequestAgent = ({ navigation, route }) => {
+  const preselectIssue = route?.params?.preselectIssue;
   const { t } = useLocalization();
   const { colorScheme, headerColor } = useAppCommonDataProvider();
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
 
+  // i18next returns the key itself when a translation is missing, so `t(key) || fallback`
+  // never falls back. This helper does.
+  const tr = useCallback(
+    (key, fallback) => {
+      const fullKey = `translation.${key}`;
+      const value = t(fullKey);
+      return value && value !== fullKey && value !== key ? value : fallback;
+    },
+    [t]
+  );
+  const translateIssue = useCallback(
+    (issue) => (ISSUE_KEYS[issue] ? tr(ISSUE_KEYS[issue], issue) : issue),
+    [tr]
+  );
+
   const profileState = useSelector((store) => store?.profile?.profile || store?.getProfile || {});
   const profileData = profileState?.data;
-  const salesAgentStageZeroState = useSelector(
-    (store) => store?.profile?.salesAgentStageZero || {}
-  );
 
   const profileImageSource = useMemo(() => {
     const photo = getProfilePhoto(profileData);
@@ -69,233 +197,320 @@ const RequestAgent = ({ navigation }) => {
     return imagePath.demoProfile;
   }, [profileData]);
 
-  const [page, setPage] = useState(0); // 0: Form, 1: Requested Status
+  const [page, setPage] = useState(0); // 0: Form, 1: Requests list / status
   const [selectedIssues, setSelectedIssues] = useState([]);
   const [issueOptions, setIssueOptions] = useState(ISSUE_OPTIONS);
   const [otherText, setOtherText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [requestedData, setRequestedData] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [appVersion, setAppVersion] = useState(() => getAppVersionSync());
 
-  useEffect(() => {
-    loadSavedRequest();
-    fetchAppVersion();
-    dispatch(getSalesAgentStageZeroHit());
-  }, []);
+  // list state
+  const [requests, setRequests] = useState([]);
+  const [listPage, setListPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Update dynamic issues or existing request status from sales-agent/stage-zero API
-  useEffect(() => {
-    const stageZeroData = salesAgentStageZeroState?.data;
-    if (!stageZeroData) return;
+  const [clinicId, setClinicId] = useState(null);
+  // Set when the backend rejects a submit because a request is already open.
+  const [serverBlockMsg, setServerBlockMsg] = useState("");
 
-    // 1. Extract dynamic issues / options if returned by API
-    const rawOptions =
-      stageZeroData?.issues ||
-      stageZeroData?.options ||
-      stageZeroData?.dropdownData ||
-      stageZeroData?.stageZero?.issues ||
-      stageZeroData?.stage_zero?.issues ||
-      (Array.isArray(stageZeroData) ? stageZeroData : null);
+  // Open request for the current clinic (requests without a clinicId are treated as matching).
+  const openRequestMsg = useMemo(() => {
+    if (serverBlockMsg) return serverBlockMsg;
+    const hasOpen = requests.some(
+      (r) => isOpenRequest(r) && (!r.clinicId || !clinicId || r.clinicId === String(clinicId))
+    );
+    return hasOpen ? OPEN_REQUEST_MSG : "";
+  }, [requests, clinicId, serverBlockMsg]);
 
-    if (Array.isArray(rawOptions) && rawOptions.length > 0) {
-      const parsed = rawOptions
-        .map((item) => {
-          if (typeof item === "string") return item;
-          return item?.title || item?.name || item?.label || item?.issue || String(item);
-        })
-        .filter(Boolean);
+  const showOpenRequestError = () => CustomMessage(openRequestMsg, "danger");
 
-      if (parsed.length > 0) {
-        setIssueOptions(parsed);
+  // detail state
+  const [expandedId, setExpandedId] = useState(null);
+  const [detailLoadingId, setDetailLoadingId] = useState(null);
+
+  const fetchIssueOptions = async () => {
+    try {
+      const res = await getPostMethod(
+        "/general/dropdown",
+        { dropdownCode: "revisitRequestIssues" },
+        false,
+        { showGlobalLoader: false }
+      );
+      const parsed = extractDropdown(res);
+      if (parsed.length > 0) setIssueOptions(parsed);
+    } catch (e) {
+      console.log("Error fetching revisit issues dropdown:", e);
+    }
+  };
+
+  // Returns the number of requests loaded on this page (or -1 on failure).
+  const fetchRequests = async (pageNo = 1) => {
+    try {
+      const res = await getApiMethod(
+        `/doctor/request-revisit-list?page=${pageNo}&limit=${PAGE_LIMIT}`,
+        { showGlobalLoader: false }
+      );
+      if (!isApiSuccess(res) && !Array.isArray(res?.data) && !res?.data?.requests) {
+        return -1;
       }
+      const { list, total, totalPages } = extractList(res);
+      const normalized = list.map(normalizeRequest).filter(Boolean);
+
+      setRequests((prev) => {
+        if (pageNo === 1) return normalized;
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...normalized.filter((r) => !seen.has(r.id))];
+      });
+      setListPage(pageNo);
+
+      if (totalPages != null) setHasMore(pageNo < totalPages);
+      else if (total != null) setHasMore(pageNo * PAGE_LIMIT < total);
+      else setHasMore(normalized.length === PAGE_LIMIT);
+
+      return normalized.length;
+    } catch (e) {
+      console.log("Error fetching revisit request list:", e);
+      return -1;
     }
+  };
 
-    // 2. Check if an active request or stage exists
-    const activeStatus =
-      stageZeroData?.status ||
-      stageZeroData?.stageStatus ||
-      stageZeroData?.stageZero?.status ||
-      stageZeroData?.requestStatus;
-
-    const hasActiveRequest =
-      Boolean(activeStatus) ||
-      stageZeroData?.isRequested === true ||
-      stageZeroData?.stageZero?.isRequested === true ||
-      (Array.isArray(stageZeroData?.requestedIssues) && stageZeroData.requestedIssues.length > 0);
-
-    if (hasActiveRequest) {
-      const activeObj = {
-        issues: stageZeroData?.requestedIssues || stageZeroData?.issues || [],
-        note: stageZeroData?.note || stageZeroData?.notes || "",
-        status: activeStatus || "Req. in succession to assign an agent.",
-        assignedAgent: stageZeroData?.assignedAgent || stageZeroData?.agent || null,
-        submittedAt: stageZeroData?.submittedAt || stageZeroData?.createdAt || new Date().toISOString(),
-      };
-      setRequestedData(activeObj);
-      setPage(1);
-      AppStorage.setRequestAgentData(activeObj);
-    }
-  }, [salesAgentStageZeroState?.data]);
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      fetchAppVersion();
+      const [, count, cid] = await Promise.all([
+        fetchIssueOptions(),
+        fetchRequests(1),
+        resolveClinicId(),
+      ]);
+      if (!mounted) return;
+      setClinicId(cid);
+      if (preselectIssue) {
+        // Opened from a specific flow (e.g. "Request to remove Miss Fee"): go to the form.
+        setPage(0);
+      } else if (count > 0) {
+        setPage(1);
+      }
+      setInitialLoading(false);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const fetchAppVersion = async () => {
     try {
       const version = await getAppVersion();
-      if (version) {
-        setAppVersion(version);
-      }
+      if (version) setAppVersion(version);
     } catch (e) {
       console.log("Error getting app version:", e);
     }
   };
 
-  const loadSavedRequest = async () => {
-    try {
-      const saved = await AppStorage.getRequestAgentData();
-      if (saved && Array.isArray(saved.issues) && saved.issues.length > 0) {
-        setRequestedData(saved);
-        setPage(1);
-      }
-    } catch (error) {
-      console.log("Error loading saved agent request:", error);
+  // Pre-select the issue passed via navigation once options + open-request state are known.
+  useEffect(() => {
+    if (initialLoading || !preselectIssue) return;
+    if (openRequestMsg) {
+      showOpenRequestError();
+      return;
     }
-  };
+    const match = issueOptions.find(
+      (o) => o.trim().toLowerCase() === String(preselectIssue).trim().toLowerCase()
+    );
+    if (match) setSelectedIssues((prev) => (prev.includes(match) ? prev : [...prev, match]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialLoading, preselectIssue]);
 
   const handleToggleIssue = (issue) => {
-    if (selectedIssues.includes(issue)) {
-      setSelectedIssues(selectedIssues.filter((item) => item !== issue));
-    } else {
-      setSelectedIssues([...selectedIssues, issue]);
+    // Block new selections right away if a request is already open for this clinic.
+    if (openRequestMsg && !selectedIssues.includes(issue)) {
+      showOpenRequestError();
+      return;
     }
+    setSelectedIssues((prev) =>
+      prev.includes(issue) ? prev.filter((item) => item !== issue) : [...prev, issue]
+    );
   };
 
+  const canSubmit = selectedIssues.length > 0 || otherText.trim().length > 0;
+
   const handleSubmitRequest = async () => {
-    if (selectedIssues.length === 0 && !otherText.trim()) return;
+    if (!canSubmit || isSubmitting) return;
+    if (openRequestMsg) {
+      showOpenRequestError();
+      return;
+    }
 
     setIsSubmitting(true);
-    const payload = {
-      issues: selectedIssues,
-      note: otherText,
-      status: "Req. in succession to assign an agent.",
-      stage: "stage-zero",
-    };
-
-    const isApiSuccess = (res) => {
-      if (!res) return false;
-      if (res instanceof Error || res?.isAxiosError) return false;
-      if (
-        res?.statusCode === 400 ||
-        res?.statusCode === 401 ||
-        res?.statusCode === 404 ||
-        res?.statusCode === 500
-      ) {
-        return false;
-      }
-      return (
-        res?.status === "success" ||
-        res?.statusCode === 200 ||
-        res?.status === 200 ||
-        res?.success === true
-      );
-    };
-
-    let isSuccess = false;
-    let successMsg = "Request submitted successfully!";
-    let lastErrorMsg = "";
-
     try {
-      // 1. Try /sales-agent/stage-zero
-      let res = await getPostMethod(
-        "/sales-agent/stage-zero",
-        payload,
+      const cid = clinicId || (await resolveClinicId());
+      if (cid && cid !== clinicId) setClinicId(cid);
+      if (!cid) {
+        CustomMessage("No clinic found. Please add a clinic first.", "danger");
+        return;
+      }
+
+      const issues = [...selectedIssues];
+      const other = otherText.trim();
+      if (other) issues.push(other);
+
+      const res = await getPostMethod(
+        "/doctor/request-revisit",
+        { clinicId: cid, issues },
         false,
         { showGlobalLoader: false }
       );
 
-      if (isApiSuccess(res)) {
-        isSuccess = true;
-        successMsg = res?.message || res?.data?.message || successMsg;
-      } else {
-        lastErrorMsg = res?.message || res?.data?.message || res?.error || "";
-        console.log("POST /sales-agent/stage-zero not successful, trying /doctor/sales-agent/stage-zero...");
-
-        // 2. Try /doctor/sales-agent/stage-zero
-        res = await getPostMethod(
-          "/doctor/sales-agent/stage-zero",
-          payload,
-          false,
-          { showGlobalLoader: false }
-        );
-
-        if (isApiSuccess(res)) {
-          isSuccess = true;
-          successMsg = res?.message || res?.data?.message || successMsg;
-        } else {
-          lastErrorMsg = res?.message || res?.data?.message || res?.error || lastErrorMsg;
-          console.log("POST /doctor/sales-agent/stage-zero not successful, trying /doctor/request-agent...");
-
-          // 3. Try /doctor/request-agent
-          res = await getPostMethod(
-            "/doctor/request-agent",
-            payload,
-            false,
-            { showGlobalLoader: false }
-          );
-
-          if (isApiSuccess(res)) {
-            isSuccess = true;
-            successMsg = res?.message || res?.data?.message || successMsg;
-          } else {
-            lastErrorMsg = res?.message || res?.data?.message || res?.error || lastErrorMsg;
-          }
+      if (!isApiSuccess(res)) {
+        const errMsg = getErrorMessage(res, "Failed to submit request. Please try again.");
+        if (/already open|already exist|pending request|already.*request/i.test(errMsg)) {
+          // Remember it so further selections are blocked immediately, and clear the form.
+          setServerBlockMsg(errMsg);
+          setSelectedIssues([]);
+          setOtherText("");
+          fetchRequests(1);
         }
+        CustomMessage(errMsg, "danger");
+        return;
       }
+
+      CustomMessage(getErrorMessage(res, "Request submitted successfully!"), "success");
+      setSelectedIssues([]);
+      setOtherText("");
+      setExpandedId(null);
+
+      const count = await fetchRequests(1);
+      if (count <= 0) {
+        // List API didn't return it yet — show what was just created so the user sees confirmation.
+        const created = normalizeRequest(res?.data) || {
+          id: `local-${Date.now()}`,
+          issues,
+          status: DEFAULT_STATUS,
+          createdAt: new Date().toISOString(),
+        };
+        setRequests([{ ...created, issues: created.issues?.length ? created.issues : issues }]);
+      }
+      setPage(1);
     } catch (e) {
-      console.log("Request agent API exception:", e);
-      lastErrorMsg = e?.message || lastErrorMsg;
+      console.log("Request revisit API exception:", e);
+      CustomMessage(e?.message || "Failed to submit request. Please try again.", "danger");
     } finally {
       setIsSubmitting(false);
     }
+  };
 
-    if (isSuccess) {
-      CustomMessage(successMsg, "success");
-      const savedObj = {
-        issues: selectedIssues,
-        note: otherText,
-        status: "Req. in succession to assign an agent.",
-        stage: "stage-zero",
-        submittedAt: new Date().toISOString(),
-      };
-
-      await AppStorage.setRequestAgentData(savedObj);
-      setRequestedData(savedObj);
-      setPage(1);
-      dispatch(getSalesAgentStageZeroHit());
-    } else {
-      const errMsg = lastErrorMsg || "Failed to submit request. Please try again.";
-      CustomMessage(errMsg, "danger");
+  const handleToggleDetail = async (item) => {
+    if (!item?.id || String(item.id).startsWith("local-")) return;
+    if (expandedId === item.id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(item.id);
+    setDetailLoadingId(item.id);
+    try {
+      const res = await getApiMethod(`/doctor/request-revisit/${item.id}`, {
+        showGlobalLoader: false,
+      });
+      const raw = res?.data?.request || res?.data;
+      const detail = isApiSuccess(res) || raw ? normalizeRequest(raw) : null;
+      if (detail) {
+        setRequests((prev) =>
+          prev.map((r) => (r.id === item.id ? { ...r, ...detail, id: r.id } : r))
+        );
+      }
+    } catch (e) {
+      console.log("Error fetching revisit request detail:", e);
+    } finally {
+      setDetailLoadingId(null);
     }
   };
 
-  const handleMakeAnotherRequest = async () => {
-    await AppStorage.setRequestAgentData(null);
-    setRequestedData(null);
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setServerBlockMsg("");
+    await fetchRequests(1);
+    setRefreshing(false);
+  };
+
+  const handleLoadMore = async () => {
+    if (!hasMore || loadingMore) return;
+    setLoadingMore(true);
+    await fetchRequests(listPage + 1);
+    setLoadingMore(false);
+  };
+
+  const handleStatusScroll = ({ nativeEvent }) => {
+    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 60) {
+      handleLoadMore();
+    }
+  };
+
+  const handleMakeAnotherRequest = () => {
     setSelectedIssues([]);
     setOtherText("");
+    setExpandedId(null);
     setPage(0);
   };
-
-  const formattedIssuesSummary = useMemo(() => {
-    if (!requestedData?.issues || !Array.isArray(requestedData.issues)) {
-      return "";
-    }
-    return requestedData.issues
-      .map((iss) => t(`translation.${ISSUE_KEYS[iss] || iss}`) || iss)
-      .join(" - ");
-  }, [requestedData, t]);
 
   const textColor = isDark ? appColors?.white : appColors?.black;
   const bgColor = isDark ? appColors?.black : appColors?.white;
   const effectiveHeaderColor = headerColor || getTimeBasedHeaderColor() || "#7C5B3E";
+
+  const renderRequestCard = (item) => {
+    const isExpanded = expandedId === item.id;
+    const issuesSummary = item.issues.length
+      ? item.issues.map(translateIssue).join(" - ")
+      : tr("generalIssue", "General issue");
+    const created = formatDate(item.createdAt);
+
+    return (
+      <TouchableOpacity
+        key={item.id}
+        activeOpacity={0.8}
+        onPress={() => handleToggleDetail(item)}
+        style={styles.statusCard}
+      >
+        <View style={styles.cardTitleRow}>
+          <Text style={styles.cardTitle}>{tr("requested", "Requested")}</Text>
+          {!!created && <Text style={styles.cardDate}>{created}</Text>}
+        </View>
+        <Text style={styles.cardStatusText}>
+          {tr("status", "Status")} : {item.status}
+        </Text>
+
+        <View style={styles.cardDivider} />
+
+        <Text style={styles.cardIssuesSummary}>{issuesSummary}</Text>
+
+        {isExpanded && (
+          <View style={styles.detailBox}>
+            {detailLoadingId === item.id ? (
+              <ActivityIndicator size="small" color="#2563EB" />
+            ) : (
+              <>
+                {!!item.clinicName && (
+                  <Text style={styles.detailText}>Clinic : {item.clinicName}</Text>
+                )}
+                <Text style={styles.detailText}>
+                  Agent : {item.agentName || "Not assigned yet"}
+                </Text>
+                {!!item.agentPhone && (
+                  <Text style={styles.detailText}>Agent phone : {item.agentPhone}</Text>
+                )}
+                {!!item.remarks && (
+                  <Text style={styles.detailText}>Remarks : {item.remarks}</Text>
+                )}
+              </>
+            )}
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <ScreenWrapper statusBarColor={effectiveHeaderColor}>
@@ -310,7 +525,7 @@ const RequestAgent = ({ navigation }) => {
                 source={imagePath.back}
                 style={[styles.backIcon, { tintColor: "#FFFFFF" }]}
               />
-              <Text style={styles.statusHeaderTitle}>{t("translation.requestAgent") || "Request Agent"}</Text>
+              <Text style={styles.statusHeaderTitle}>{tr("requestAgent", "Request Agent")}</Text>
             </TouchableOpacity>
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
@@ -335,7 +550,7 @@ const RequestAgent = ({ navigation }) => {
             style={styles.statusSubHeader}
           >
             <View>
-              <Text style={styles.contactUsText}>{t("translation.contactUs") || "Contact us"}</Text>
+              <Text style={styles.contactUsText}>{tr("contactUs", "Contact us")}</Text>
               <Text style={styles.versionText}>{appVersion}</Text>
             </View>
             <View style={styles.mailIconContainer}>
@@ -344,25 +559,31 @@ const RequestAgent = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        {page === 0 ? (
+        {initialLoading ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={appColors?.green || "#10B981"} />
+          </View>
+        ) : page === 0 ? (
           // PAGE 0: FORM SCREEN
           <ScrollView
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.formScrollContent}
           >
+            {!!openRequestMsg && (
+              <View style={styles.openBanner}>
+                <Text style={styles.openBannerText}>{openRequestMsg}</Text>
+              </View>
+            )}
+
             <Text style={[styles.subLabel, { color: isDark ? "#A0A0A0" : "#666666" }]}>
-              {t("translation.selectIssue") || "Select issue"}
+              {tr("selectIssue", "Select issue")}
             </Text>
 
             {/* List of Issues */}
             <View style={styles.optionsList}>
               {issueOptions.map((issue) => {
                 const isSelected = selectedIssues.includes(issue);
-                const issueTranslationKey = ISSUE_KEYS[issue];
-                const displayedText = issueTranslationKey
-                  ? (t(`translation.${issueTranslationKey}`) || issue)
-                  : issue;
-
                 return (
                   <TouchableOpacity
                     key={issue}
@@ -374,28 +595,16 @@ const RequestAgent = ({ navigation }) => {
                       style={[
                         styles.issueText,
                         {
-                          color: isSelected
-                            ? (appColors?.green || "#10B981")
-                            : textColor,
+                          color: isSelected ? (appColors?.green || "#10B981") : textColor,
                           fontWeight: isSelected ? "600" : "400",
                         },
                       ]}
                     >
-                      {displayedText}
+                      {translateIssue(issue)}
                     </Text>
 
-                    <View
-                      style={[
-                        styles.checkbox,
-                        isSelected && styles.checkboxSelected,
-                      ]}
-                    >
-                      {isSelected && (
-                        <Image
-                          source={imagePath.tick}
-                          style={styles.tickIcon}
-                        />
-                      )}
+                    <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
+                      {isSelected && <Image source={imagePath.tick} style={styles.tickIcon} />}
                     </View>
                   </TouchableOpacity>
                 );
@@ -405,9 +614,16 @@ const RequestAgent = ({ navigation }) => {
             {/* Other Input Box */}
             <View style={styles.otherContainer}>
               <Text style={[styles.otherLabel, { color: isDark ? "#CCCCCC" : "#333333" }]}>
-                {t("translation.other") || "Other"}
+                {tr("other", "Other")}
               </Text>
+              <TouchableOpacity
+                activeOpacity={1}
+                disabled={!openRequestMsg}
+                onPress={showOpenRequestError}
+              >
               <TextInput
+                pointerEvents={openRequestMsg ? "none" : "auto"}
+                editable={!openRequestMsg}
                 style={[
                   styles.otherInput,
                   {
@@ -418,51 +634,46 @@ const RequestAgent = ({ navigation }) => {
                 ]}
                 multiline
                 numberOfLines={3}
+                maxLength={500}
                 value={otherText}
                 onChangeText={setOtherText}
                 placeholder=""
                 placeholderTextColor="#9CA3AF"
               />
+              </TouchableOpacity>
             </View>
 
             {/* Request Agent Submit Button */}
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={handleSubmitRequest}
-              disabled={selectedIssues.length === 0 && !otherText.trim()}
-              style={[
-                styles.submitBtn,
-                (selectedIssues.length === 0 && !otherText.trim()) && styles.submitBtnDisabled,
-              ]}
+              disabled={!canSubmit || isSubmitting}
+              style={[styles.submitBtn, !canSubmit && styles.submitBtnDisabled]}
             >
               <View style={styles.circleIconWrapper}>
-                <Image
-                  source={imagePath.chevron}
-                  style={styles.chevronIcon}
-                />
+                <Image source={imagePath.chevron} style={styles.chevronIcon} />
               </View>
-              <Text style={styles.submitBtnText}>
-                {t("translation.requestAgent") || "Request Agent"}
-              </Text>
+              <Text style={styles.submitBtnText}>{tr("requestAgent", "Request Agent")}</Text>
             </TouchableOpacity>
+
+            {requests.length > 0 && (
+              <TouchableOpacity onPress={() => setPage(1)} style={styles.viewRequestsBtn}>
+                <Text style={styles.viewRequestsText}>
+                  {tr("viewMyRequests", "View my requests")} ({requests.length}
+                  {hasMore ? "+" : ""})
+                </Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
         ) : (
-          // PAGE 1: STATUS SCREEN
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.statusScrollContent}>
-            {/* Status Card */}
-            <View style={styles.statusCard}>
-              <Text style={styles.cardTitle}>{t("translation.requested") || "Requested"}</Text>
-              <Text style={styles.cardStatusText}>
-                {t("translation.status") || "Status"} : {t("translation.statusReqSuccession") || requestedData?.status || "Req. in succession to assign an agent."}
-              </Text>
-
-              <View style={styles.cardDivider} />
-
-              <Text style={styles.cardIssuesSummary}>
-                {formattedIssuesSummary || (t("translation.generalIssue") || "General issue")}
-              </Text>
-            </View>
-
+          // PAGE 1: REQUESTS / STATUS SCREEN
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.statusScrollContent}
+            onScroll={handleStatusScroll}
+            scrollEventThrottle={200}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+          >
             {/* Make Another Request Button */}
             <TouchableOpacity
               activeOpacity={0.8}
@@ -470,8 +681,16 @@ const RequestAgent = ({ navigation }) => {
               style={styles.makeAnotherBtn}
             >
               <Image source={imagePath.add} style={styles.addIcon} />
-              <Text style={styles.makeAnotherBtnText}>{t("translation.makeAnotherRequest") || "Make another request"}</Text>
+              <Text style={styles.makeAnotherBtnText}>
+                {tr("makeAnotherRequest", "Make another request")}
+              </Text>
             </TouchableOpacity>
+
+            {requests.map(renderRequestCard)}
+
+            {loadingMore && (
+              <ActivityIndicator style={{ marginVertical: 16 }} size="small" color="#2563EB" />
+            )}
           </ScrollView>
         )}
       </View>
@@ -685,6 +904,7 @@ const styles = StyleSheet.create({
   statusScrollContent: {
     paddingTop: 24,
     paddingHorizontal: 20,
+    paddingBottom: 40,
   },
   statusCard: {
     backgroundColor: "#EFF6FF",
@@ -692,7 +912,56 @@ const styles = StyleSheet.create({
     borderColor: "#93C5FD",
     borderRadius: 8,
     padding: 18,
-    marginBottom: 30,
+    marginBottom: 16,
+  },
+  cardTitleRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  cardDate: {
+    fontSize: textScale(11),
+    color: "#64748B",
+    marginBottom: 6,
+  },
+  detailBox: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#CBD5E1",
+  },
+  detailText: {
+    fontSize: textScale(13),
+    color: "#334155",
+    marginBottom: 4,
+  },
+  openBanner: {
+    backgroundColor: "#FEF3C7",
+    borderColor: "#F59E0B",
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 14,
+  },
+  openBannerText: {
+    color: "#92400E",
+    fontSize: textScale(13),
+    fontWeight: "500",
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  viewRequestsBtn: {
+    alignSelf: "center",
+    marginTop: 18,
+    padding: 8,
+  },
+  viewRequestsText: {
+    color: "#2563EB",
+    fontSize: textScale(14),
+    fontWeight: "600",
   },
   cardTitle: {
     fontSize: textScale(16),
@@ -724,6 +993,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: 8,
     alignSelf: "center",
+    marginBottom: 20,
   },
   addIcon: {
     width: 18,

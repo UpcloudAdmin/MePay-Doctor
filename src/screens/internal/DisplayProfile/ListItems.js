@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import React from "react";
 import { appColors } from "../../../utils/appColors";
+import { imagePath } from "../../../utils/imagePath";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import { textScale } from "../../../utils/responsiveStyle";
 
@@ -45,15 +46,16 @@ const ListItems = ({ name, data }) => {
   if (formattedItems.length === 0) return null;
 
   const isLight = colorScheme === "light";
+  const isMembership = String(name || "").toLowerCase().includes("membership");
 
   return (
-    <View style={{ marginBottom: 16 }}>
+    <View style={{ marginBottom: 20 }}>
       <Text
         style={{
-          fontSize: textScale(26),
+          fontSize: textScale(22),
           fontWeight: "700",
-          marginBottom: 4,
-          color: isLight ? appColors?.black || "#111827" : appColors?.white || "#F9FAFB",
+          marginBottom: 6,
+          color: isLight ? "#000000" : "#FFFFFF",
         }}
       >
         {name}
@@ -66,34 +68,46 @@ const ListItems = ({ name, data }) => {
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
-            paddingVertical: 12,
-            borderBottomWidth: 1,
-            borderBottomColor: isLight
-              ? appColors?.listcolor || "#E5E5EA"
-              : "#374151",
+            paddingVertical: 10,
+            borderBottomWidth: 0.8,
+            borderBottomColor: isLight ? "#E5E7EB" : "#374151",
           }}
         >
           <Text
             style={{
-              fontSize: textScale(16),
+              fontSize: textScale(13.5),
               fontWeight: "400",
-              color: isLight ? appColors?.black || "#1F2937" : appColors?.white || "#F3F4F6",
+              color: isLight ? "#1F2937" : "#F3F4F6",
               flex: 1,
               paddingRight: 12,
             }}
           >
             {item}
           </Text>
-          <Text
-            style={{
-              fontSize: textScale(20),
-              fontWeight: "400",
-              color: isLight ? "#000000" : "#FFFFFF",
-              paddingRight: 4,
-            }}
-          >
-            -
-          </Text>
+
+          {isMembership && index === 0 ? (
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                borderWidth: 1.5,
+                borderColor: appColors?.pink || "#FF58BF",
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <Image
+                source={imagePath.tick}
+                style={{
+                  width: 10,
+                  height: 10,
+                  tintColor: appColors?.pink || "#FF58BF",
+                  resizeMode: "contain",
+                }}
+              />
+            </View>
+          ) : null}
         </View>
       ))}
     </View>

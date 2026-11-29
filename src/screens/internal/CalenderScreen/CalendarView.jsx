@@ -1,4 +1,12 @@
-import { StyleSheet, Text, View, TouchableOpacity, Switch } from "react-native";
+import {
+  StyleSheet,
+  Text,
+  View,
+  TouchableOpacity,
+  Switch,
+  Image,
+  Dimensions,
+} from "react-native";
 import React from "react";
 import moment from "moment";
 import {
@@ -7,6 +15,7 @@ import {
   verticalScale,
 } from "../../../utils/responsiveStyle";
 import { appColors } from "../../../utils/appColors";
+import { imagePath } from "../../../utils/imagePath";
 
 const CalendarView = ({
   months,
@@ -26,16 +35,24 @@ const CalendarView = ({
   isHoliDay,
   onToggle,
   currentDate,
+  onSelectDay,
+  onToggleEmergencySheet,
 }) => {
+  const { height: screenHeight } = Dimensions.get("window");
+  const isCompact = screenHeight <= 750;
+
   // Calculate number of weeks dynamically
   const numberOfWeeks = months?.dates ? Math.ceil(months.dates.length / 7) : 5;
   const isSixWeeks = numberOfWeeks === 6;
-
-  const dayButtonHeight = isSixWeeks ? verticalScale(30) : verticalScale(40);
-  const dayButtonMargin = isSixWeeks ? verticalScale(1) : verticalScale(2);
-  const dayFontSize = isSixWeeks ? textScale(14) : textScale(19);
-  const indicatorBottom = isSixWeeks ? -10 : -12;
-  const indicatorFontSize = isSixWeeks ? scale(16) : scale(20);
+  const dayButtonHeight = isSixWeeks
+    ? (isCompact ? 24 : verticalScale(28))
+    : (isCompact ? 28 : verticalScale(33));
+  const dayButtonMargin = isSixWeeks ? (isCompact ? 0.5 : 1) : (isCompact ? 0.8 : 1.2);
+  const dayFontSize = isSixWeeks
+    ? (isCompact ? textScale(11.5) : textScale(13))
+    : (isCompact ? textScale(13.5) : textScale(16));
+  const indicatorBottom = isSixWeeks ? -8 : -10;
+  const indicatorFontSize = isSixWeeks ? scale(14) : scale(16);
 
   const renderIndicator = (day) => {
     if (!day?.day || !getMonthlycalData?.data) return null;
@@ -79,12 +96,18 @@ const CalendarView = ({
     const dayNames = ["S", "M", "T", "W", "Thursday", "F", "Saturday"];
 
     return (
-      <View style={styles.daysContainer}>
+      <View
+        style={[
+          styles.daysContainer,
+          isCompact && { marginTop: 4, marginBottom: 2 },
+        ]}
+      >
         {dayNames.map((day, index) => (
           <Text
             key={index}
             style={[
               styles.dayText,
+              isCompact && { fontSize: textScale(14) },
               {
                 color:
                   day === "Thursday" || day === "Saturday"
@@ -114,7 +137,9 @@ const CalendarView = ({
           style={[
             styles.daysRow,
             {
-              paddingBottom: isSixWeeks ? verticalScale(10) : verticalScale(20),
+              paddingBottom: isSixWeeks
+                ? (isCompact ? 4 : verticalScale(6))
+                : (isCompact ? 6 : verticalScale(10)),
             },
           ]}
         >
@@ -127,14 +152,22 @@ const CalendarView = ({
                   .map((day) => {
                     const isSelected = Number(day?.day) === Number(currentDate);
                     const isToday = isCurrentMonthYear && Number(day?.day) === todayDateNum;
+                    const circleSize = isSixWeeks
+                      ? (isCompact ? 22 : scale(26))
+                      : (isCompact ? 26 : scale(32));
 
                     return (
                       <TouchableOpacity
+                        disabled={!day?.day}
                         onPress={() => {
-                          toggleVisibility(
-                            getHoliDay(day?.dayOfWeek) ? true : undefined
-                          );
-                          setCurrentDate(day?.day);
+                          if (onSelectDay) {
+                            onSelectDay(day);
+                          } else {
+                            toggleVisibility(
+                              getHoliDay(day?.dayOfWeek) ? true : undefined
+                            );
+                            setCurrentDate(day?.day);
+                          }
                         }}
                         style={[
                           styles.dayButton,
@@ -143,14 +176,14 @@ const CalendarView = ({
                             marginVertical: dayButtonMargin,
                           },
                         ]}
-                        key={day?.day}
+                        key={day?.day || `${indexRow}-${Math.random()}`}
                       >
                         <View
                           style={[
                             isSelected && {
-                              width: isSixWeeks ? scale(26) : scale(34),
-                              height: isSixWeeks ? scale(26) : scale(34),
-                              borderRadius: isSixWeeks ? scale(7) : scale(10),
+                              width: circleSize,
+                              height: circleSize,
+                              borderRadius: circleSize / 2,
                               borderWidth: 1.5,
                               borderColor: "white",
                               borderStyle: "solid",
@@ -158,9 +191,9 @@ const CalendarView = ({
                               alignItems: "center",
                             },
                             (isToday && !isSelected) && {
-                              width: isSixWeeks ? scale(26) : scale(34),
-                              height: isSixWeeks ? scale(26) : scale(34),
-                              borderRadius: isSixWeeks ? scale(7) : scale(10),
+                              width: circleSize,
+                              height: circleSize,
+                              borderRadius: circleSize / 2,
                               borderWidth: 1.5,
                               borderColor: "#3B82F6",
                               borderStyle: "dashed",
@@ -199,29 +232,46 @@ const CalendarView = ({
       </View>
 
       {isViewVisible && (
-        <View
+        <TouchableOpacity
+          activeOpacity={0.8}
+          disabled={declareHoliday !== "Emergency Mode Activated"}
+          onPress={() => {
+            if (declareHoliday === "Emergency Mode Activated") {
+              onToggleEmergencySheet?.();
+            }
+          }}
           style={[
             styles.bottomContainer,
             {
               backgroundColor,
-              minHeight: isSixWeeks ? verticalScale(50) : verticalScale(60),
-              paddingTop: isSixWeeks ? verticalScale(8) : verticalScale(15),
-              paddingBottom: isSixWeeks ? verticalScale(8) : verticalScale(15),
+              height: isCompact ? 38 : 44,
+              paddingVertical: isCompact ? 2 : 4,
             },
           ]}
         >
-          <Text style={styles.declareHolidayText}>{declareHoliday}</Text>
+          <Text
+            style={[
+              styles.declareHolidayText,
+              isCompact && { fontSize: textScale(14) },
+              declareHoliday === "Emergency Mode Activated" && {
+                color: "#FFEAEA",
+                fontWeight: "700",
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {declareHoliday}
+          </Text>
           <Switch
             value={switchValue}
-            color="#F5A623"
+            color={
+              declareHoliday === "Emergency Mode Activated"
+                ? "#D10000"
+                : "#F5A623"
+            }
             onValueChange={handleSwitchChange}
           />
-          {/* <Switch
-            value={addSwitchButton}
-            color="#F5A623"
-            onValueChange={handleAddSession}
-          /> */}
-        </View>
+        </TouchableOpacity>
       )}
     </View>
   );
@@ -231,12 +281,12 @@ export default CalendarView;
 
 const styles = StyleSheet.create({
   calendarContainer: {
-    // Add any necessary styles for the outer container
+    paddingHorizontal: 8,
   },
   daysRow: {
     width: "100%",
     flexDirection: "row",
-    paddingVertical: verticalScale(5),
+    paddingVertical: 2,
   },
   dayColumn: {
     flex: 1,
@@ -247,47 +297,40 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     alignContent: "center",
-    height: verticalScale(40),
-    marginVertical: verticalScale(2),
   },
   indicatorText: {
     color: "white",
     position: "absolute",
-    bottom: -12,
     alignSelf: "center",
-    fontSize: scale(20),
     fontWeight: "600",
   },
   bottomContainer: {
     justifyContent: "space-between",
     flexDirection: "row",
     alignItems: "center",
-    minHeight: verticalScale(60),
+    height: 44,
     width: "100%",
     paddingHorizontal: scale(15),
-    paddingTop: verticalScale(15),
-    paddingBottom: verticalScale(15),
-    marginTop: verticalScale(0),
-    borderBottomRightRadius: 30,
-    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 28,
+    borderBottomLeftRadius: 28,
   },
   declareHolidayText: {
     color: "white",
-    fontSize: textScale(18),
+    fontSize: textScale(16),
     marginLeft: scale(10),
     marginRight: scale(10),
-    fontWeight: "400",
+    fontWeight: "500",
     flex: 1,
   },
   daysContainer: {
     flexDirection: "row",
     justifyContent: "space-around",
-    marginTop: verticalScale(10),
-    marginBottom: verticalScale(5),
-    paddingHorizontal: scale(5),
+    marginTop: verticalScale(6),
+    marginBottom: verticalScale(3),
+    paddingHorizontal: 4,
   },
   dayText: {
-    fontSize: textScale(19),
+    fontSize: textScale(16),
     color: "white",
   },
 });
