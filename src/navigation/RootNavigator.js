@@ -9,19 +9,23 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import AuthInitializer from '../components/AuthInitializer';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
+import BiometricGate from '../components/BiometricGate';
 
 const Stack = createNativeStackNavigator();
 
 const RootNavigator = () => (
   <AuthInitializer>
     {({ isAuthenticated }) => (
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {isAuthenticated ? (
-          <Stack.Screen name="App" component={AppNavigator} />
-        ) : (
-          <Stack.Screen name="Auth" component={AuthNavigator} />
-        )}
-      </Stack.Navigator>
+      // Face ID lock when a logged-in user opens the app (Settings > Face ID Login)
+      <BiometricGate active={isAuthenticated}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          {isAuthenticated ? (
+            <Stack.Screen name="App" component={AppNavigator} />
+          ) : (
+            <Stack.Screen name="Auth" component={AuthNavigator} />
+          )}
+        </Stack.Navigator>
+      </BiometricGate>
     )}
   </AuthInitializer>
 );

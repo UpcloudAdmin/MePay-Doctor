@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useContext, useEffect, useState } from 'react';
+import { NavigationContext } from '@react-navigation/native';
 import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { appColors } from '../utils/appColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,21 +14,50 @@ const ScreenWrapper = ({ children, statusBarColor, barStyle }) => {
     ? (insets.top > 0 ? insets.top : 20)
     : Math.max(insets.top || 0, StatusBar.currentHeight || 0, 36);
 
+  // Only the screen that is actually visible should control the status bar.
+  // Otherwise whichever screen mounted last (e.g. a hidden tab) wins and the
+  // icons end up dark on a dark header, or light on a white one.
+  const navigation = useContext(NavigationContext);
+  const [isFocused, setIsFocused] = useState(() => (navigation ? navigation.isFocused() : true));
+  useEffect(() => {
+    if (!navigation) return undefined;
+    setIsFocused(navigation.isFocused());
+    const unsubFocus = navigation.addListener('focus', () => setIsFocused(true));
+    const unsubBlur = navigation.addListener('blur', () => setIsFocused(false));
+    return () => {
+      unsubFocus();
+      unsubBlur();
+    };
+  }, [navigation]);
+
+  // Pick dark or light status-bar icons from the actual brightness of the colour.
   const isLightColor = (color) => {
     if (!color) return false;
-    const c = String(color).toLowerCase().trim();
-    return c === '#ffffff' || c === '#fff' || c === 'white' || c.startsWith('#f');
+    let c = String(color).toLowerCase().trim();
+    if (c === 'white') return true;
+    if (c === 'black') return false;
+    if (!c.startsWith('#')) return false;
+    c = c.slice(1);
+    if (c.length === 3) c = c.split('').map((ch) => ch + ch).join('');
+    if (c.length < 6) return false;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    if ([r, g, b].some(Number.isNaN)) return false;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
   };
 
   const effectiveBarStyle = barStyle || (isLightColor(effectiveStatusBarColor) ? 'dark-content' : 'light-content');
 
   return (
     <View style={screenWrapperStyles.container}>
-      <StatusBar
-        backgroundColor={effectiveStatusBarColor}
-        barStyle={effectiveBarStyle}
-        translucent={Platform.OS === 'android'}
-      />
+      {isFocused && (
+        <StatusBar
+          backgroundColor={effectiveStatusBarColor}
+          barStyle={effectiveBarStyle}
+          translucent={Platform.OS === 'android'}
+        />
+      )}
       <View
         style={{
           backgroundColor: effectiveStatusBarColor,

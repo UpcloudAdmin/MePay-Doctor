@@ -43,8 +43,8 @@ const TotalAppointments = ({ navigation }) => {
 
   const theme = {
     background: isJustDark ? "#000000" : (isDark ? appColors.black : "#FFFFFF"),
-    cardBackground: isJustDark ? "#121212" : (isDark ? appColors.darkGray : "#FFFFFF"),
-    cardBorder: isJustDark ? "#262626" : (isDark ? "#333333" : "#F0F0F0"),
+    cardBackground: isJustDark ? "#121212" : (isDark ? "#2C2C2C" : "#FFFFFF"),
+    cardBorder: isJustDark ? "#262626" : (isDark ? "#3A3A3A" : "#F0F0F0"),
     text: isDark ? "#FFFFFF" : "#000000",
     textSecondary: isDark ? "#CCCCCC" : "#333333",
     textMuted: isDark ? "#999999" : "#666666",

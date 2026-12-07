@@ -477,7 +477,7 @@ const FeedBack = () => {
   console.log('FeedBack render - colorScheme:', colorScheme);
 
   const isLight = colorScheme === 'light';
-  const cardBgColor = isLight ? '#FFFFFF' : '#1C1C1E';
+  const cardBgColor = isLight ? '#FFFFFF' : '#2C2C2C';
   const textDarkColor = isLight ? '#000000' : '#FFFFFF';
   const separatorColor = isLight ? '#E5E5EA' : '#38383A';
 
@@ -498,7 +498,7 @@ const FeedBack = () => {
 
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === 'light' ? appColors?.white : 'black'}
+      statusBarColor={colorScheme === 'light' ? appColors?.white : appColors?.black}
     >
       <View
         style={[
@@ -522,7 +522,13 @@ const FeedBack = () => {
             {t("translation.feedback") || "FeedBack"}
           </Text>
           <TouchableOpacity>
-            <Image source={imagePath.notification} />
+            <Image
+              source={imagePath.notification}
+              style={{
+                tintColor:
+                  colorScheme === 'light' ? appColors?.black : appColors?.white,
+              }}
+            />
           </TouchableOpacity>
         </View>
 

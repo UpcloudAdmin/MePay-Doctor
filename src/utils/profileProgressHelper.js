@@ -98,3 +98,115 @@ export const calculateClinicProfileProgress = (data) => {
 
     return Math.round((filledCount / totalFields) * 100);
 };
+
+// ─── Personal profile completion (single source of truth) ───────────────
+// Used by both the Profile list and the Personal Profile header so the two
+// percentages always match.
+
+const isFilled = (v) => {
+    if (Array.isArray(v)) return v.length > 0;
+    if (v === undefined || v === null) return false;
+    return String(v).trim().length > 0;
+};
+
+const isValidDate = (v) => {
+    if (!isFilled(v) && !(v instanceof Date)) return false;
+    const d = v instanceof Date ? v : new Date(v);
+    return !isNaN(d.getTime());
+};
+
+/**
+ * Converts the raw get-profile API response into the same shape the
+ * Personal Profile screen keeps in its local `profileData` state.
+ */
+export const normalizeProfileForProgress = (raw) => {
+    const p = (Array.isArray(raw) ? raw[0] : raw) || {};
+    const dp = p?.doctorProfile || {};
+
+    let firstName = "";
+    let lastName = "";
+    const nameObj = p?.name || p?.user?.name || dp?.name;
+    if (nameObj && typeof nameObj === "object") {
+        firstName = nameObj.firstName || nameObj.first || "";
+        lastName = nameObj.lastName || nameObj.last || "";
+    } else if (typeof nameObj === "string" && nameObj.trim()) {
+        const parts = nameObj.trim().split(/\s+/);
+        firstName = parts[0] || "";
+        lastName = parts.slice(1).join(" ");
+    }
+    firstName = firstName || p?.firstName || p?.first || p?.user?.firstName || p?.user?.first || dp?.firstName || "";
+    lastName = lastName || p?.lastName || p?.last || p?.user?.lastName || p?.user?.last || dp?.lastName || "";
+
+    const rawExp = p?.experience ?? dp?.experience ?? dp?.yearsOfExperience ?? p?.yearsOfExperience;
+    const address =
+        (p?.address && typeof p.address === "object" ? p.address : null) ||
+        (dp?.address && typeof dp.address === "object" ? dp.address : null) ||
+        {};
+
+    const streamDetails =
+        (Array.isArray(p?.streamDetails) && p.streamDetails.length > 0 && p.streamDetails) ||
+        p?.stream || dp?.stream || "";
+
+    const speciality =
+        (Array.isArray(p?.specialityDetails) && p.specialityDetails.length > 0 && p.specialityDetails) ||
+        p?.speciality || [];
+
+    const degreeDetails =
+        (Array.isArray(p?.degreeDetails) && p.degreeDetails.length > 0 && p.degreeDetails) ||
+        (Array.isArray(dp?.education) && dp.education.length > 0 && dp.education) ||
+        dp?.degree || p?.educationDetails || p?.education || [];
+
+    const professionalMembership =
+        p?.professionalMembershipDetails || p?.membershipDetails || p?.professionalMembership ||
+        p?.memberships || dp?.professionalMembership || dp?.membershipDetails || [];
+
+    return {
+        firstName,
+        lastName,
+        email: p?.user?.email || p?.email || dp?.email || "",
+        dob: dp?.dob || p?.dob || p?.user?.dob || "",
+        about: dp?.about || p?.about || "",
+        experience: rawExp !== undefined && rawExp !== null ? String(rawExp) : "",
+        gender: dp?.gender || p?.gender || p?.user?.gender || "",
+        streamDetails,
+        speciality,
+        address: {
+            state: address?.state || p?.state || "",
+            city: address?.city || p?.city || "",
+            homeAddress: address?.homeAddress || address?.address || (typeof p?.address === "string" ? p.address : "") || "",
+        },
+        personalContactNumber: String(p?.mobile || p?.user?.mobile || p?.personalContactNumber || ""),
+        degreeDetails,
+        professionalMembership,
+    };
+};
+
+/**
+ * @param profile  object in the Personal Profile `profileData` shape
+ *                 (use normalizeProfileForProgress for raw API data)
+ * @param extra    { educationList, specialtyList, membershipList } from redux/context
+ * @returns integer 0-100
+ */
+export const calculatePersonalProfilePercentage = (profile = {}, extra = {}) => {
+    const p = profile || {};
+    const { educationList, specialtyList, membershipList, hasDegree, hasMembership } = extra;
+
+    const fields = [
+        isFilled(p.firstName),
+        isFilled(p.lastName),
+        isFilled(p.email),
+        isValidDate(p.dob),
+        isFilled(p.about),
+        isFilled(p.experience),
+        isFilled(p.gender),
+        isFilled(p.streamDetails),
+        isFilled(p.speciality) || isFilled(specialtyList),
+        Boolean(p.address?.state || p.address?.city || p.address?.homeAddress || p.address?.address),
+        isFilled(p.personalContactNumber),
+        Boolean(hasDegree) || isFilled(p.degreeDetails) || isFilled(educationList),
+        Boolean(hasMembership) || isFilled(p.professionalMembership) || isFilled(membershipList),
+    ];
+
+    const filledCount = fields.filter(Boolean).length;
+    return Math.round((filledCount / fields.length) * 100);
+};

@@ -22,8 +22,8 @@ const KeyboardToolbar = ({
   const colorScheme = commonData?.colorScheme || "light";
 
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
-  const barBg = isDark ? "#1E293B" : "#F1F5F9";
-  const borderColor = isDark ? "#334155" : "#CBD5E1";
+  const barBg = isDark ? "#2C2C2C" : "#F1F5F9";
+  const borderColor = isDark ? "#3A3A3A" : "#CBD5E1";
   const textColor = "#0080FF";
 
   const [keyboardVisible, setKeyboardVisible] = useState(false);

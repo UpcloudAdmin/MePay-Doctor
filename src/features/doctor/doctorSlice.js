@@ -44,24 +44,21 @@ const doctorSlice = createSlice({
         if (Array.isArray(action.payload)) {
           state.educationList = action.payload;
         } else {
-          const newDeg = String(action.payload?.degree || "").trim().toLowerCase();
-          const newName = String(action.payload?.name || "").trim().toLowerCase();
-          const newYr = String(action.payload?.year || "").trim().toLowerCase();
-
-          const exists = state.educationList.some(
-            (item) =>
-              newDeg && String(item?.degree || "").trim().toLowerCase() === newDeg
-          );
-          if (!exists) {
-            state.educationList.push(action.payload);
+          const { editIndex, ...entry } = action.payload;
+          // Editing an entry from the Qualification screen replaces that entry
+          if (Number.isInteger(editIndex) && editIndex >= 0 && editIndex < state.educationList.length) {
+            state.educationList[editIndex] = entry;
           } else {
-            // Update existing entry with same degree name
-            const index = state.educationList.findIndex(
-              (item) => String(item?.degree || "").trim().toLowerCase() === newDeg
-            );
-            if (index !== -1) {
-              state.educationList[index] = action.payload;
-            }
+            // A new entry with the same degree and college as an existing one updates it;
+            // same degree at a different college is a separate entry.
+            const norm = (v) => String(v || "").trim().toLowerCase();
+            const sameAs = (item) =>
+              entry.degreeId && entry.collegeId
+                ? item?.degreeId === entry.degreeId && item?.collegeId === entry.collegeId
+                : norm(item?.degree) === norm(entry.degree) && norm(item?.name) === norm(entry.name);
+            const index = state.educationList.findIndex(sameAs);
+            if (index === -1) state.educationList.push(entry);
+            else state.educationList[index] = entry;
           }
         }
       }

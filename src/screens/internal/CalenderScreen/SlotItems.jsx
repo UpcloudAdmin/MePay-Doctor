@@ -20,9 +20,9 @@ const SlotItems = ({ colorScheme, homeData, navigation }) => {
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
   const isJustDark = colorScheme === "justDark";
 
-  const cardBackground = isJustDark ? "#18181B" : isDark ? "#1E293B" : "#F1F1F1";
+  const cardBackground = isJustDark ? "#121212" : isDark ? "#2C2C2C" : "#F1F1F1";
   const titleColor = isDark ? "#E2E8F0" : "#4A4A4A";
-  const numberColor = isDark ? "#F8FAFC" : "#333333";
+  const numberColor = isDark ? "#FFFFFF" : "#333333";
 
   const { height: screenHeight } = Dimensions.get("window");
   const isSmallScreen = screenHeight < 720;
@@ -33,7 +33,7 @@ const SlotItems = ({ colorScheme, homeData, navigation }) => {
   const titleSize = isSmallScreen ? textScale(12) : textScale(13);
   const numberSize = isSmallScreen ? textScale(20) : textScale(22);
   const GAP = isSmallScreen ? 8 : 10;
-  const panelBg = isJustDark ? "#000000" : isDark ? "#0F172A" : "#E8E8E8";
+  const panelBg = isJustDark ? "#000000" : isDark ? "#212121" : "#E8E8E8";
 
   const goToWeekly = () => navigation?.navigate("WeekelyCalendar");
 
@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   },
   slotCardDark: {
     borderWidth: 1,
-    borderColor: "#334155",
+    borderColor: "#3A3A3A",
     shadowOpacity: 0,
     elevation: 0,
   },

@@ -102,6 +102,7 @@ const Account = ({ navigation }) => {
   const [isQRLoading, setIsQRLoading] = useState(false);
   const [qrCodeData, setQrCodeData] = useState(null);
   const [qrCodeError, setQrCodeError] = useState(null);
+  const [qrScanUrl, setQrScanUrl] = useState(null);
 
   // Edit & OTP Modal State
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
@@ -493,105 +494,75 @@ const Account = ({ navigation }) => {
     );
   };
 
+  // Only accept a real QR image from the backend (data URL / image URL / raw base64).
+  // No third-party QR generator and no hardcoded link.
   const extractQRCodeUri = (data) => {
     if (!data) return null;
 
     const processString = (str) => {
       if (!str || typeof str !== "string") return null;
       const s = str.trim();
-      if (s.startsWith("http://") || s.startsWith("https://")) {
-        if (s.match(/\.(png|jpg|jpeg|svg|webp)($|\?)/i)) {
-          return s;
-        }
-        return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(s)}`;
-      }
-      if (s.startsWith("data:image")) {
+      if (s.startsWith("data:image")) return s;
+      if ((s.startsWith("http://") || s.startsWith("https://")) && /\.(png|jpg|jpeg|svg|webp)($|\?)/i.test(s)) {
         return s;
       }
-      if (s.length > 50 && !s.includes(" ")) {
+      if (s.length > 50 && !s.includes(" ") && !s.includes("://")) {
         return `data:image/png;base64,${s}`;
       }
-      return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(s)}`;
+      return null;
     };
 
-    if (typeof data === "string") {
-      return processString(data);
-    }
+    if (typeof data === "string") return processString(data);
 
     if (typeof data === "object") {
-      const keys = [
-        "qrCode",
-        "qrCodeUrl",
-        "qr_code",
-        "qr_image",
-        "qrCodeImage",
-        "image",
-        "imageUrl",
-        "url",
-        "link",
-        "deepLink",
-        "qr",
-      ];
-      for (const k of keys) {
-        if (data[k]) {
-          const res = processString(data[k]);
+      const keys = ["qrCode", "qrCodeUrl", "qr_code", "qr_image", "qrCodeImage", "image", "imageUrl", "qr"];
+      for (const source of [data, data?.data]) {
+        if (!source || typeof source !== "object") continue;
+        for (const k of keys) {
+          const res = processString(source[k]);
           if (res) return res;
         }
       }
-      if (data.data && typeof data.data === "object") {
-        for (const k of keys) {
-          if (data.data[k]) {
-            const res = processString(data.data[k]);
-            if (res) return res;
-          }
-        }
-      }
     }
-
     return null;
   };
 
-  const getDoctorQRUri = (targetLink) => {
-    const doctorUserId =
-      profile?.id ||
-      profile?.userId ||
-      profile?.user?._id ||
-      "69fb72a945dcf1cbaf9f5e26";
-    const doctorProfileId =
-      profile?.doctorProfile?.id || profile?.doctorProfile?._id || "";
-    const link =
-      targetLink ||
-      `https://withmedoc.com/doctor?id=${doctorProfileId || doctorUserId}`;
-    return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(link)}`;
+  const extractScanUrl = (data) => {
+    for (const source of [data, data?.data]) {
+      const url = source && typeof source === "object" ? source.scanUrl : null;
+      if (typeof url === "string" && /^https?:\/\//.test(url.trim())) return url.trim();
+    }
+    return null;
   };
 
   const handleQRCode = async () => {
     setIsQRModalVisible(true);
     setQrCodeError(null);
-
-    // Pre-set QR code so modal immediately displays the doctor's QR code
-    const fallbackUri = getDoctorQRUri();
-    setQrCodeData(fallbackUri);
+    setQrCodeData(null);
+    setQrScanUrl(null);
     setIsQRLoading(true);
 
     try {
       const res = await dispatch(getDoctorQRCodeHit({ showGlobalLoader: false }));
-      setIsQRLoading(false);
-
       if (getDoctorQRCodeHit.fulfilled.match(res)) {
         const payload = res?.payload?.data || res?.payload;
         const uri = extractQRCodeUri(payload);
+        const scanUrl = extractScanUrl(payload) || extractScanUrl(res?.payload);
         if (uri) {
           setQrCodeData(uri);
+          setQrScanUrl(scanUrl);
+        } else {
+          setQrCodeError("QR code is not available right now. Please try again.");
         }
       } else {
-        // Backend returned failure (e.g. DeepLinx slug not configured on server)
-        // Keep the doctor's QR code active so the user is never blocked by server config
-        console.log("QR Code API notice:", res?.payload);
+        console.log("QR Code API error:", res?.payload || res?.error);
+        setQrCodeError("Could not load your QR code. Please try again.");
       }
     } catch (e) {
+      console.log("QR Code fetch error:", e);
+      setQrCodeError("Could not load your QR code. Please check your connection and try again.");
+    } finally {
       setIsQRLoading(false);
-      console.log("QR Code fetch notice:", e);
     }
   };
 
@@ -601,13 +572,15 @@ const Account = ({ navigation }) => {
         ? `Dr. ${profile.name.firstName || ""} ${profile.name.lastName || ""}`.trim()
         : "Doctor";
       const regNo = profile?.doctorProfile?.registrationNo;
-      const shareUrl =
-        `https://withmedoc.com/doctor?id=${profile?.doctorProfile?.id || profile?.id || ""}`;
+      if (!qrCodeData) {
+        Alert.alert("QR code", qrCodeError || "Your QR code is not loaded yet.");
+        return;
+      }
 
       await Share.open({
         title: `${doctorName} QR Code`,
-        message: `Scan QR code to connect with ${doctorName}${regNo ? ` (${regNo})` : ""} on MePay / MePay-Doctor:\n${shareUrl}`,
-        url: qrCodeData && qrCodeData.startsWith("http") ? qrCodeData : undefined,
+        message: `Scan QR code to connect with ${doctorName}${regNo ? ` (${regNo})` : ""} on MePay${qrScanUrl ? `:\n${qrScanUrl}` : ""}`,
+        url: qrCodeData,
       });
     } catch (err) {
       if (
@@ -1061,17 +1034,29 @@ const Account = ({ navigation }) => {
 
             {/* QR Code Container */}
             <View style={styles.qrCardContainer}>
-              {isQRLoading && !qrCodeData ? (
+              {isQRLoading ? (
                 <View style={styles.qrStateContainer}>
                   <ActivityIndicator size="large" color="#007AFF" />
                   <Text style={styles.qrLoadingText}>
                     Loading QR Code...
                   </Text>
                 </View>
+              ) : !qrCodeData ? (
+                <View style={styles.qrStateContainer}>
+                  <Text style={[styles.qrLoadingText, { textAlign: "center" }]}>
+                    {qrCodeError || "QR code is not available."}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleQRCode}
+                    style={{ marginTop: 12, paddingHorizontal: 20, paddingVertical: 8, borderRadius: 8, backgroundColor: "#007AFF" }}
+                  >
+                    <Text style={{ color: "#FFFFFF", fontWeight: "600" }}>Retry</Text>
+                  </TouchableOpacity>
+                </View>
               ) : (
                 <View style={styles.qrImageWrapper}>
                   <Image
-                    source={{ uri: qrCodeData || getDoctorQRUri() }}
+                    source={{ uri: qrCodeData }}
                     style={styles.qrImage}
                     resizeMode="contain"
                   />

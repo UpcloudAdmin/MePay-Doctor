@@ -158,6 +158,7 @@ const getGroupedWorkingHours = (clinicHours, holidaysList) => {
 };
 
 import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
+import { getClinicId } from "../../../utils/clinicId";
 
 const WorkingHoursList = ({ navigation }) => {
     const dispatch = useDispatch();
@@ -207,11 +208,35 @@ const WorkingHoursList = ({ navigation }) => {
         if (!isLoading && Array.isArray(clinicList) && clinicList.length === 1) {
             const singleClinic = clinicList[0];
             navigation.replace("WorkingHours", {
-                clinicId: singleClinic._id || singleClinic.id,
+                clinicId: getClinicId(singleClinic),
                 clinicName: singleClinic.clinicName || singleClinic.name,
             });
         }
     }, [clinicList, isLoading, navigation]);
+
+    useEffect(() => {
+        if (isLoading || !Array.isArray(clinicList) || clinicList.length < 2) return;
+        clinicList.forEach((c) => {
+            const cid = getClinicId(c);
+            if (cid && !workingHoursMap[cid] && !loadingHoursMap[cid]) {
+                fetchWorkingHoursForClinic(cid);
+            }
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [clinicList, isLoading]);
+
+    // Re-read hours when coming back from the edit screen
+    useEffect(() => {
+        const unsubscribe = navigation?.addListener?.("focus", () => {
+            if (!Array.isArray(clinicList)) return;
+            clinicList.forEach((c) => {
+                const cid = getClinicId(c);
+                if (cid) fetchWorkingHoursForClinic(cid);
+            });
+        });
+        return unsubscribe;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [navigation, clinicList]);
 
     const profileImageSource = useMemo(() => {
         return getProfileImageSource(getProfileData);
@@ -295,118 +320,75 @@ const WorkingHoursList = ({ navigation }) => {
         }
     };
 
-    const toggleExpandClinic = async (clinicId) => {
-        if (expandedClinicId === clinicId) {
-            setExpandedClinicId(null);
-        } else {
-            setExpandedClinicId(clinicId);
-            if (!workingHoursMap[clinicId]) {
-                await fetchWorkingHoursForClinic(clinicId);
-            }
-        }
-    };
+    const openClinic = (item) =>
+        navigation.navigate("WorkingHours", {
+            clinicId: getClinicId(item),
+            clinicName: item.clinicName || item.name,
+        });
 
+    // Clinic name with ">" and its working hours underneath; tap opens the edit screen
     const renderClinicItem = ({ item }) => {
-        const itemId = item._id || item.id;
-        const isExpanded = expandedClinicId === itemId;
-        const isLoadingHours = loadingHoursMap[itemId];
+        const itemId = getClinicId(item);
+        const isLoadingHours = loadingHoursMap[itemId] && !workingHoursMap[itemId];
         const clinicHours = workingHoursMap[itemId];
-        const holidaysList = getHolidaysList(item);
-        const groupedHours = getGroupedWorkingHours(clinicHours, holidaysList);
+        const groupedHours = getGroupedWorkingHours(clinicHours, getHolidaysList(item));
 
         return (
-            <View style={styles.clinicItemContainer}>
-                <TouchableOpacity
-                    style={styles.clinicItemHeader}
-                    onPress={() => toggleExpandClinic(itemId)}
-                    activeOpacity={0.7}
-                >
-                    <Text style={[styles.clinicName, { color: getTextColor() }]}>
+            <TouchableOpacity
+                style={styles.clinicItemContainer}
+                onPress={() => openClinic(item)}
+                activeOpacity={0.7}
+            >
+                <View style={styles.clinicItemHeader}>
+                    <Text style={[styles.clinicName, { color: getTextColor() }]} numberOfLines={2}>
                         {item.clinicName || item.name}
                     </Text>
                     <Image
                         source={imagePath.chevron}
                         style={[
                             styles.arrowIcon,
-                            {
-                                tintColor: getTextColor(),
-                                transform: [{ rotate: "-90deg" }], // Always points right as per mockup
-                            },
+                            { tintColor: getTextColor(), transform: [{ rotate: "-90deg" }] },
                         ]}
                     />
-                </TouchableOpacity>
+                </View>
 
-                {isExpanded && (
-                    <>
-                        <View style={styles.separator} />
-                        <View style={styles.expandedContent}>
-                            {isLoadingHours ? (
-                                <View style={styles.loadingContainer}>
-                                    <ActivityIndicator size="small" color={appColors.blue} />
-                                </View>
-                            ) : (
-                                <View style={styles.hoursList}>
-                                    {groupedHours.map((group, index) => (
-                                        <View key={index} style={styles.hourGroup}>
-                                            <View style={styles.dayLabelContainer}>
-                                                <Text
-                                                    style={[
-                                                        styles.dayLabel,
-                                                        {
-                                                            color:
-                                                                colorScheme === "light"
-                                                                    ? "#666666"
-                                                                    : "#A0A0A0",
-                                                        },
-                                                    ]}
-                                                >
-                                                    {group.dayLabel}
-                                                </Text>
-                                            </View>
-                                            <View style={styles.sessionsRow}>
-                                                {group.statusText
-                                                    .split(" | ")
-                                                    .map((session, sIdx) => (
-                                                        <Text key={sIdx} style={styles.sessionText}>
-                                                            {session}
-                                                        </Text>
-                                                    ))}
-                                            </View>
-                                        </View>
-                                    ))}
-                                    {groupedHours.length === 0 && (
-                                        <Text
-                                            style={[
-                                                styles.noHoursText,
-                                                {
-                                                    color:
-                                                        colorScheme === "light"
-                                                            ? "#999999"
-                                                            : "#666666",
-                                                },
-                                            ]}
-                                        >
-                                            No working hours configured.
+                {isLoadingHours ? (
+                    <View style={styles.loadingContainer}>
+                        <ActivityIndicator size="small" color={appColors.blue} />
+                    </View>
+                ) : groupedHours.length > 0 ? (
+                    <View style={styles.expandedContent}>
+                        {groupedHours.map((group, index) => (
+                            <View key={index} style={styles.hourGroup}>
+                                <Text
+                                    style={[
+                                        styles.dayLabel,
+                                        { color: colorScheme === "light" ? "#666666" : "#A0A0A0" },
+                                    ]}
+                                >
+                                    {group.dayLabel}
+                                </Text>
+                                <View style={styles.sessionsRow}>
+                                    {group.statusText.split(" | ").map((session, sIdx) => (
+                                        <Text key={sIdx} style={styles.sessionText}>
+                                            {session}
                                         </Text>
-                                    )}
-
-                                    <TouchableOpacity
-                                        style={styles.editButton}
-                                        onPress={() =>
-                                            navigation.navigate("WorkingHours", {
-                                                clinicId: itemId,
-                                                clinicName: item.clinicName || item.name,
-                                            })
-                                        }
-                                    >
-                                        <Text style={styles.editButtonText}>Edit Working Hours</Text>
-                                    </TouchableOpacity>
+                                    ))}
                                 </View>
-                            )}
-                        </View>
-                    </>
-                )}
-            </View>
+                            </View>
+                        ))}
+                    </View>
+                ) : clinicHours ? (
+                    <Text
+                        style={[
+                            styles.noHoursText,
+                            { color: colorScheme === "light" ? "#999999" : "#666666" },
+                        ]}
+                    >
+                        Tap to add working hours
+                    </Text>
+                ) : null}
+            </TouchableOpacity>
         );
     };
 
@@ -434,6 +416,7 @@ const WorkingHoursList = ({ navigation }) => {
                                         width: 24,
                                         height: 24,
                                         resizeMode: "contain",
+                                        tintColor: "#FFFFFF",
                                     }}
                                 />
                             </TouchableOpacity>
@@ -515,7 +498,7 @@ const WorkingHoursList = ({ navigation }) => {
                     <FlatList
                         data={clinicList}
                         renderItem={renderClinicItem}
-                        keyExtractor={(item, index) => item._id || item.id || String(index)}
+                        keyExtractor={(item, index) => String(getClinicId(item) || index)}
                         contentContainerStyle={styles.listContent}
                         ItemSeparatorComponent={() => <View style={styles.separator} />}
                     />
@@ -644,8 +627,7 @@ const styles = StyleSheet.create({
     },
     expandedContent: {
         paddingHorizontal: 25,
-        paddingBottom: 20,
-        paddingTop: 15,
+        paddingBottom: 18,
     },
     loadingContainer: {
         paddingVertical: 10,
@@ -655,7 +637,7 @@ const styles = StyleSheet.create({
         width: "100%",
     },
     hourGroup: {
-        marginBottom: 12,
+        marginBottom: 10,
     },
     dayLabelContainer: {
         borderBottomWidth: 1,
@@ -666,8 +648,9 @@ const styles = StyleSheet.create({
         marginTop: 12,
     },
     dayLabel: {
-        fontSize: textScale(14),
+        fontSize: textScale(13),
         fontWeight: "500",
+        marginBottom: 4,
     },
     sessionsRow: {
         flexDirection: "row",
@@ -675,14 +658,15 @@ const styles = StyleSheet.create({
         gap: 24,
     },
     sessionText: {
-        fontSize: textScale(16),
+        fontSize: textScale(15),
         fontWeight: "600",
         color: appColors.blue,
     },
     noHoursText: {
         fontSize: textScale(14),
         fontStyle: "italic",
-        marginVertical: 10,
+        paddingHorizontal: 25,
+        paddingBottom: 18,
     },
     editButton: {
         marginTop: 15,

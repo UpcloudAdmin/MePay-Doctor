@@ -245,7 +245,7 @@ const SignUp = ({ navigation }) => {
 
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === "light" ? appColors?.white : "black"}
+      statusBarColor={colorScheme === "light" ? appColors?.white : appColors?.black}
     >
       <View style={styles.container(colorScheme)}>
         <KeyboardAwareScrollView
@@ -337,7 +337,7 @@ const SignUp = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: (colorScheme) => ({
     flex: 1,
-    backgroundColor: colorScheme === "light" ? appColors?.white : "black",
+    backgroundColor: colorScheme === "light" ? appColors?.white : appColors.black,
   }),
   scrollContent: (colorScheme) => ({
     paddingHorizontal: "7%",

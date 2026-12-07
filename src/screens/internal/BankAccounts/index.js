@@ -38,7 +38,7 @@ const BankAccounts = ({ navigation }) => {
   }, [getProfileData]);
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
   const isJustDark = colorScheme === "justDark";
-  const contentBg = isJustDark ? "#09090B" : (isDark ? "#0F172A" : appColors?.white || "#FFFFFF");
+  const contentBg = isJustDark ? "#000000" : (isDark ? "#212121" : appColors?.white || "#FFFFFF");
 
   const [accounts, setAccounts] = useState([]);
   const [selectedAccount, setSelectedAccount] = useState(null);
@@ -243,7 +243,7 @@ const BankAccounts = ({ navigation }) => {
             source={imagePath.rightArrow || imagePath.chevron}
             style={[
               styles.arrowIcon,
-              { tintColor: isDark ? "#94A3B8" : "#4B5563" },
+              { tintColor: isDark ? "#A0A0A0" : "#4B5563" },
             ]}
           />
         </TouchableOpacity>
@@ -291,7 +291,7 @@ const BankAccounts = ({ navigation }) => {
         <View
           style={[
             styles.dividerLine,
-            { backgroundColor: isDark ? "#334155" : "#E5E7EB" },
+            { backgroundColor: isDark ? "#3A3A3A" : "#E5E7EB" },
           ]}
         />
       </View>
@@ -425,7 +425,7 @@ const BankAccounts = ({ navigation }) => {
             >
               <Text
                 style={{
-                  color: isDark ? "#94A3B8" : "#64748B",
+                  color: isDark ? "#A0A0A0" : "#64748B",
                   fontSize: textScale(14),
                   textAlign: "center",
                 }}
@@ -453,14 +453,14 @@ const BankAccounts = ({ navigation }) => {
           <View
             style={[
               styles.modalCard,
-              { backgroundColor: isDark ? "#1E293B" : "#FFFFFF" },
+              { backgroundColor: isDark ? "#2C2C2C" : "#FFFFFF" },
             ]}
           >
             {/* Modal Header */}
             <View
               style={[
                 styles.modalHeader,
-                { borderBottomColor: isDark ? "#334155" : "#E2E8F0" },
+                { borderBottomColor: isDark ? "#3A3A3A" : "#E2E8F0" },
               ]}
             >
               <Text
@@ -477,7 +477,7 @@ const BankAccounts = ({ navigation }) => {
               >
                 <Text
                   style={{
-                    color: isDark ? "#94A3B8" : "#64748B",
+                    color: isDark ? "#A0A0A0" : "#64748B",
                     fontSize: textScale(20),
                     fontWeight: "bold",
                   }}
@@ -514,7 +514,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Clinic
@@ -533,7 +533,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Account Holder Name
@@ -552,7 +552,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Bank Name
@@ -571,7 +571,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Account Number
@@ -590,7 +590,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   IFSC Code
@@ -609,7 +609,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.detailLabel,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Phone Number
@@ -653,7 +653,7 @@ const BankAccounts = ({ navigation }) => {
                 <Text
                   style={[
                     styles.closeModalBtnBottomText,
-                    { color: isDark ? "#94A3B8" : "#64748B" },
+                    { color: isDark ? "#A0A0A0" : "#64748B" },
                   ]}
                 >
                   Close

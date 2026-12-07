@@ -216,7 +216,7 @@ const Verification = ({ navigation, route }) => {
             justifyContent: "center",
             alignItems: "center",
             marginBottom: 20,
-            backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
+            backgroundColor: isDark ? "#2C2C2C" : "#F1F5F9",
           }}
         >
           <Image
@@ -246,7 +246,7 @@ const Verification = ({ navigation, route }) => {
             style={{
               fontSize: textScale(14),
               lineHeight: 22,
-              color: isDark ? "#94A3B8" : "#64748B",
+              color: isDark ? "#A0A0A0" : "#64748B",
               fontWeight: "400",
             }}
           >
@@ -269,7 +269,7 @@ const Verification = ({ navigation, route }) => {
             const isFocused = focusedIndex === index;
             const isAllFilled = Otp.length === 6;
 
-            let borderColor = isDark ? "#334155" : "#E2E8F0";
+            let borderColor = isDark ? "#3A3A3A" : "#E2E8F0";
             if (isAllFilled) {
               borderColor = appColors?.purple || "#8B5CF6";
             } else if (isFocused || isFilled) {
@@ -294,8 +294,8 @@ const Verification = ({ navigation, route }) => {
                   textAlign: "center",
                   backgroundColor: isDark
                     ? isFocused
-                      ? "#1E293B"
-                      : "#0F172A"
+                      ? "#2C2C2C"
+                      : "#212121"
                     : isFocused
                       ? "#F8FAFC"
                       : "#FAFAFA",
@@ -339,7 +339,7 @@ const Verification = ({ navigation, route }) => {
                 color: isResendActive
                   ? appColors?.purple || "#8B5CF6"
                   : isDark
-                    ? "#64748B"
+                    ? "#8A8A8A"
                     : "#94A3B8",
               }}
             >
@@ -354,7 +354,7 @@ const Verification = ({ navigation, route }) => {
               style={{
                 fontSize: textScale(14),
                 fontWeight: "500",
-                color: isDark ? "#94A3B8" : "#64748B",
+                color: isDark ? "#A0A0A0" : "#64748B",
               }}
             >
               {t("translation.clear")}
@@ -381,7 +381,7 @@ const Verification = ({ navigation, route }) => {
         {/* Helper Footer */}
         <Text
           style={{
-            color: isDark ? "#64748B" : "#94A3B8",
+            color: isDark ? "#8A8A8A" : "#94A3B8",
             marginTop: 16,
             textAlign: "center",
             fontSize: textScale(13),

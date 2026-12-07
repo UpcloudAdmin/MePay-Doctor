@@ -29,6 +29,7 @@
     "react-i18next": "^17.0.2",
     "react-native": "0.85.0",
     "react-native-agora": "^4.6.2",
+    "react-native-biometrics": "^3.0.1",
     "react-native-calendar-range-picker": "^1.6.0",
     "react-native-date-picker": "^5.0.13",
     "react-native-device-info": "^15.0.2",
@@ -60,7 +61,8 @@
     "react-native-toast-message": "^2.3.3",
     "react-redux": "^9.2.0",
     "redux-logger": "^3.0.6",
-    "redux-persist": "^6.0.0"
+    "redux-persist": "^6.0.0",
+    "sp-react-native-in-app-updates": "^2.0.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

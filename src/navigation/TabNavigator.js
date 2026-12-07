@@ -28,6 +28,8 @@ const TabNavigator = () => {
   const { colorScheme } = useAppCommonDataProvider();
   const { t } = useLocalization();
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const isJustDark = colorScheme === "justDark";
+  const tabBg = isJustDark ? "#121212" : isDark ? "#2C2C2C" : "#FFFFFF";
   const profileState = useSelector(store => store?.profile?.profile || store?.getProfile || {});
   const getProfileData = profileState?.data;
 
@@ -48,7 +50,7 @@ const TabNavigator = () => {
           height: iconSize,
           borderRadius: isProfile ? iconSize / 2 : 0,
           borderWidth: isProfile && focused ? 2 : 0,
-          borderColor: appColors.blue,
+          borderColor: isDark ? "#4DA3FF" : appColors.blue,
           tintColor: isProfile ? undefined : color,
         }}
         source={source}
@@ -61,12 +63,12 @@ const TabNavigator = () => {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: appColors.blue,
+        tabBarActiveTintColor: isDark ? "#4DA3FF" : appColors.blue,
         tabBarInactiveTintColor: isDark ? "#A0A0A0" : "#8E8E93",
         tabBarStyle: {
-          backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF",
+          backgroundColor: tabBg,
           borderTopWidth: 1,
-          borderTopColor: isDark ? "#2C2C2E" : "#E5E5EA",
+          borderTopColor: isJustDark ? "#262626" : isDark ? "#3A3A3A" : "#E5E5EA",
           height: 64 + insets.bottom,
           paddingBottom: 6 + insets.bottom,
           paddingTop: 6,
@@ -85,7 +87,7 @@ const TabNavigator = () => {
           paddingHorizontal: 0,
         },
       }}
-      initialRouteName="Home"
+      initialRouteName="Calender"
     >
       <Tab.Screen
         name="Home"

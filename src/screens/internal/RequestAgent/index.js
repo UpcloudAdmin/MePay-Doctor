@@ -629,7 +629,7 @@ const RequestAgent = ({ navigation, route }) => {
                   {
                     color: textColor,
                     borderColor: isDark ? appColors?.loaderColor : "#D1D5DB",
-                    backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF",
+                    backgroundColor: isDark ? "#2C2C2C" : "#FFFFFF",
                   },
                 ]}
                 multiline

@@ -5,6 +5,10 @@ const font = {
     SF_BoldItalic: "SF-Pro-Text-BoldItalic",
     SF_Semibold: "sf-pro-text-semibold",
     SF_SemiboldItalic: "SF-Pro-Text-SemiboldItalic",
+    Inter_Regular: "Inter-Regular",
+    Inter_Medium: "Inter-Medium",
+    Inter_SemiBold: "Inter-SemiBold",
+    Inter_Bold: "Inter-Bold",
   },
 };
 

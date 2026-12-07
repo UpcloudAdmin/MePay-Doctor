@@ -24,6 +24,7 @@ import { textScale } from "../../../utils/responsiveStyle";
 import axios from "axios";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import Svg, { Path, Line, Circle } from "react-native-svg";
+import { FIELD_UNDERLINE_WIDTH, getFieldUnderlineColor } from "../../../utils/fieldUnderline";
 
 const GOOGLE_MAPS_KEY = "AIzaSyAPU382OLGpInSRf3hnTs8Z62bxaGDtXh4";
 
@@ -195,7 +196,7 @@ const WriteAddress = ({ navigation }) => {
   }, [routes?.params]);
 
   const isLight = colorScheme === "light";
-  const textColor = isLight ? "#111827" : "#F9FAFB";
+  const textColor = isLight ? "#111827" : "#FFFFFF";
   const placeholderColor = isLight ? "#9CA3AF" : "#6B7280";
   const iconColor = isLight ? "#111827" : "#F3F4F6";
 
@@ -686,7 +687,7 @@ const WriteAddress = ({ navigation }) => {
           showsVerticalScrollIndicator={false}
         >
           {/* Row 1: Pincode */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <PincodeIcon color={iconColor} />
             </View>
@@ -734,7 +735,7 @@ const WriteAddress = ({ navigation }) => {
           </View>
 
           {/* Row 3: Home Address */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <HomeAddressIcon color={iconColor} />
             </View>
@@ -763,8 +764,8 @@ const WriteAddress = ({ navigation }) => {
               style={[
                 styles.predictionsContainer,
                 {
-                  backgroundColor: isLight ? "#FFFFFF" : "#1E293B",
-                  borderColor: isLight ? "#E5E7EB" : "#334155",
+                  backgroundColor: isLight ? "#FFFFFF" : "#2C2C2C",
+                  borderColor: isLight ? "#E5E7EB" : "#3A3A3A",
                 },
               ]}
             >
@@ -773,7 +774,7 @@ const WriteAddress = ({ navigation }) => {
                   key={item.place_id}
                   style={[
                     styles.predictionItem,
-                    { borderBottomColor: isLight ? "#F3F4F6" : "#334155" },
+                    { borderBottomColor: isLight ? "#F3F4F6" : "#3A3A3A" },
                   ]}
                   onPress={() => handleSelectPrediction(item)}
                 >
@@ -794,7 +795,7 @@ const WriteAddress = ({ navigation }) => {
           )}
 
           {/* Row 4: Flat/ House No. */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <FlatNoIcon color={iconColor} />
             </View>
@@ -809,7 +810,7 @@ const WriteAddress = ({ navigation }) => {
           </View>
 
           {/* Row 5: Road/area/colony name */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <RoadIcon color={iconColor} />
             </View>
@@ -824,7 +825,7 @@ const WriteAddress = ({ navigation }) => {
           </View>
 
           {/* Row 6: Near by Landmark */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <LandmarkIcon color={iconColor} />
             </View>
@@ -842,7 +843,7 @@ const WriteAddress = ({ navigation }) => {
           <DashedLine color={isLight ? "#111827" : "#6B7280"} />
 
           {/* Row 7: State */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <StateIcon color={iconColor} />
             </View>
@@ -857,7 +858,7 @@ const WriteAddress = ({ navigation }) => {
           </View>
 
           {/* Row 8: City */}
-          <View style={styles.inputRowContainer}>
+          <View style={[styles.inputRowContainer, { borderBottomWidth: FIELD_UNDERLINE_WIDTH, borderBottomColor: getFieldUnderlineColor(colorScheme) }]}>
             <View style={styles.iconWrapper}>
               <CityIcon color={iconColor} />
             </View>

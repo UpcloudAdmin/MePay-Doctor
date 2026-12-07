@@ -18,6 +18,7 @@ import { appColors } from "../../utils/appColors";
 import PasswordError from "../PasswordError";
 import { useAppCommonDataProvider } from "../../navigation/AppCommonDataProvider";
 import { textScale } from "../../utils/responsiveStyle";
+import { FIELD_UNDERLINE_WIDTH, getFieldUnderlineColor } from "../../utils/fieldUnderline";
 const CommonTextInput = ({
   label,
   onChangeText,
@@ -44,7 +45,7 @@ const CommonTextInput = ({
     if (error) return "#EF4444"; // Red for error
     if (sucess) return "#10B981"; // Green for success
     if (focus) return "#3B82F6"; // Blue for focus
-    return "#D1D5DB"; // Default grey
+    return getFieldUnderlineColor(colorScheme); // Default grey
   }
 
   // Trigger vibration when there's an error
@@ -64,7 +65,7 @@ const CommonTextInput = ({
             borderBottomColor: sucess
               ? appColors?.green
               : appColors?.loaderColor,
-            borderBottomWidth: 0.5,
+            borderBottomWidth: FIELD_UNDERLINE_WIDTH,
             width: "100%",
             marginTop: "10%",
           }}
@@ -121,7 +122,7 @@ const CommonTextInput = ({
             alignItems: "center",
             marginTop: 16,
             borderBottomColor: getBorderColor(),
-            borderBottomWidth: focus || error || sucess ? 2 : 1,
+            borderBottomWidth: FIELD_UNDERLINE_WIDTH,
             width: "100%",
             paddingBottom: 4,
           }}
@@ -190,7 +191,7 @@ const CommonTextInput = ({
             fontWeight: "500",
             marginTop: 16,
             borderBottomColor: getBorderColor(),
-            borderBottomWidth: focus || error || sucess ? 2 : 1,
+            borderBottomWidth: FIELD_UNDERLINE_WIDTH,
             color: colorScheme === "light" ? "black" : "white",
             letterSpacing: 0.3,
             width: "100%",

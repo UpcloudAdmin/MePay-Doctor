@@ -32,6 +32,7 @@
 		<string>googlegmail</string>
 		<string>ms-outlook</string>
 		<string>ymail</string>
+		<string>itms-apps</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
@@ -50,6 +51,8 @@
 	<string>MePay Doctor needs access to add your appointments and schedule to Apple Calendar.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used to capture the doctor’s profile photo, clinic images, and upload required documents, as well as to scan QR codes for managing appointments.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock MePay Doctor quickly and securely.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>The Doctor app does not require persistent real-time location updates in the background.
 Location is used only when the app is active to display clinic location and assist patients in finding nearby clinics.
@@ -62,6 +65,13 @@ We have removed the location entry from the UIBackgroundModes key and now reques
 	<string>This allows the app to save uploaded profile or clinic images to the doctor’s photo library when required.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter-Regular.ttf</string>
+		<string>Inter-Medium.ttf</string>
+		<string>Inter-SemiBold.ttf</string>
+		<string>Inter-Bold.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

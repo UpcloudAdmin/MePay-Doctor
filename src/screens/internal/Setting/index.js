@@ -6,6 +6,8 @@ import {
   Image,
   Text,
   Platform,
+  Switch,
+  Alert,
 } from "react-native";
 import React, { useState, useEffect, useMemo } from "react";
 import ScreenWrapper from "../../../components/ScreenWrapper";
@@ -26,6 +28,12 @@ import { useSelector } from "react-redux";
 import { openSupportEmail } from "../../../utils/commonFunction";
 import RateUsModal from "../../../components/RateUsModal";
 import CalendarSyncModal from "../../../components/CalendarSyncModal";
+import {
+  authenticateWithBiometrics,
+  getBiometricStatus,
+  isBiometricEnabled,
+  setBiometricEnabled,
+} from "../../../utils/biometricHelper";
 
 const SettingScreen = ({ navigation }) => {
   const { colorScheme, headerColor } = useAppCommonDataProvider();
@@ -38,6 +46,41 @@ const SettingScreen = ({ navigation }) => {
     return getProfileImageSource(getProfileData);
   }, [getProfileData]);
   const [appVersion, setAppVersion] = useState("v 1.0"); // Default version
+  const [biometricOn, setBiometricOn] = useState(() => isBiometricEnabled());
+  const [biometricLabel, setBiometricLabel] = useState("Face ID");
+  const [biometricBusy, setBiometricBusy] = useState(false);
+
+  useEffect(() => {
+    getBiometricStatus().then((status) => setBiometricLabel(status.label));
+  }, []);
+
+  // Turning on asks for Face ID once, so the user knows it works before relying on it
+  const toggleBiometric = async (value) => {
+    if (biometricBusy) return;
+    if (!value) {
+      setBiometricEnabled(false);
+      setBiometricOn(false);
+      return;
+    }
+    setBiometricBusy(true);
+    try {
+      const status = await getBiometricStatus();
+      if (!status.available) {
+        Alert.alert(
+          "Not available",
+          "Face ID / fingerprint is not set up on this phone. Turn it on in the phone settings first."
+        );
+        return;
+      }
+      const ok = await authenticateWithBiometrics(`Turn on ${status.label} login`);
+      if (ok) {
+        setBiometricEnabled(true);
+        setBiometricOn(true);
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   useEffect(() => {
     const fetchAppVersion = async () => {
@@ -66,7 +109,7 @@ const SettingScreen = ({ navigation }) => {
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
   const isJustDark = colorScheme === "justDark";
 
-  const contentBg = isJustDark ? "#09090B" : (isDark ? "#0F172A" : "#F8FAFC");
+  const contentBg = isJustDark ? "#000000" : (isDark ? "#212121" : "#F8FAFC");
   const headerBg = headerColor || appColors.brown;
 
   return (
@@ -197,6 +240,30 @@ const SettingScreen = ({ navigation }) => {
                 navigation?.navigate("Account");
               }}
             />
+            <View
+              style={[
+                styles.toggleRow,
+                { borderBottomColor: isDark ? appColors?.loaderColor : appColors?.gray },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: 16, justifyContent: "center" }}>
+                <Text style={[styles.toggleTitle, { color: isDark ? appColors?.lightWhite : appColors?.black }]}>
+                  {`${biometricLabel} Login`}
+                </Text>
+                <Text style={styles.toggleSubtitle} numberOfLines={1}>
+                  {`Unlock the app with ${biometricLabel}`}
+                </Text>
+              </View>
+              <Switch
+                value={biometricOn}
+                disabled={biometricBusy}
+                onValueChange={toggleBiometric}
+                trackColor={{ false: "#CBD5E1", true: "#22C55E" }}
+                thumbColor="#FFFFFF"
+                ios_backgroundColor="#CBD5E1"
+                style={styles.toggleSwitch}
+              />
+            </View>
             <ProfileBar
               text={t("translation.Rate_us")}
               onPress={() => {
@@ -251,6 +318,29 @@ const SettingScreen = ({ navigation }) => {
 export default SettingScreen;
 
 const styles = StyleSheet.create({
+  // Same height / border / title look as ProfileBar rows
+  toggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 1,
+    paddingHorizontal: 12,
+    height: 89,
+  },
+  toggleTitle: {
+    fontSize: textScale(16),
+    fontWeight: "700",
+  },
+  toggleSubtitle: {
+    fontSize: textScale(13),
+    color: "#94A3B8",
+    marginTop: 4,
+  },
+  toggleSwitch: {
+    alignSelf: "center",
+    // Android switches render small; bring them closer to the iOS size
+    transform: Platform.OS === "android" ? [{ scale: 1.1 }] : [],
+  },
   profileImageContainer: {
     position: "relative",
     width: 30,
@@ -280,16 +370,9 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.15)",
     borderRadius: 0,
   },
-  mailIcon: {
-    width: 38,
-    height: 38,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 15,
-  },
   mailImage: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     resizeMode: "contain",
     tintColor: "white",
   },
@@ -306,9 +389,11 @@ const styles = StyleSheet.create({
     marginLeft: 30,
   },
   mailIcon: {
-    paddingRight: 15,
-    width: 30,
-    height: 30,
+    width: 44,
+    height: 44,
+    marginRight: 16,
+    justifyContent: "center",
+    alignItems: "center",
   },
   profileStatusIndicator: {
     position: "absolute",

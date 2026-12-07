@@ -20,6 +20,11 @@ import React, {
   useState,
 } from "react";
 import ScreenWrapper from "../../../components/ScreenWrapper";
+import {
+  checkForUpdates,
+  subscribeToUpdate,
+  triggerUpdateFlow,
+} from "../../../utils/appUpdateHelper";
 import { appColors } from "../../../utils/appColors";
 import { imagePath } from "../../../utils/imagePath";
 import DeviceInfo from "react-native-device-info";
@@ -74,6 +79,13 @@ const CustomCalendar = ({ navigation }) => {
   const [emergencyLoading, setEmergencyLoading] = useState(false);
   const [addSwitchButton, setAddSwitchButton] = useState(false);
   const [isHoliDay, setIsHoliDay] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  // Show the "Update Available" card when the store has a newer version.
+  useEffect(() => subscribeToUpdate(setUpdateAvailable), []);
+  useEffect(() => {
+    if (focused) checkForUpdates();
+  }, [focused]);
   const insets = useSafeAreaInsets();
   const { height: screenHeight, width: screenWidth } = Dimensions.get("window");
   const isCompactHeight = screenHeight <= 750;
@@ -327,7 +339,7 @@ const CustomCalendar = ({ navigation }) => {
 
   const theme = {
     background: isJustDark ? "#000000" : (isDark ? appColors.black : "#FFFFFF"),
-    cardBackground: isJustDark ? "#121212" : (isDark ? appColors.darkGray : "#FFFFFF"),
+    cardBackground: isJustDark ? "#121212" : (isDark ? "#2C2C2C" : "#FFFFFF"),
     text: isDark ? "#FFFFFF" : "#000000",
     textSecondary: isDark ? "#CCCCCC" : "#333333",
   };
@@ -451,7 +463,7 @@ const CustomCalendar = ({ navigation }) => {
         setSwitchValue(false);
       }
     },
-    [months?.year, months?.month, clinicChangeItem, clinicDetails, isEmergencyToday]
+    [months?.year, months?.month, clinicChangeItem, clinicDetails, isEmergencyToday, currentDate]
   );
 
   useEffect(() => {
@@ -941,6 +953,41 @@ const CustomCalendar = ({ navigation }) => {
             <Image source={imagePath.calendar} style={{ width: 20, height: 20, tintColor: "#FFFFFF" }} resizeMode="contain" />
           </View>
         </View>
+        {updateAvailable && (
+          <View style={[styles.updateWrapper, { backgroundColor: calendarHeaderBg }]}>
+            <TouchableOpacity
+              style={[
+                styles.updateCardContent,
+                {
+                  backgroundColor: isDark ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.15)",
+                  borderColor: isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(255, 255, 255, 0.3)",
+                },
+              ]}
+              onPress={triggerUpdateFlow}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Update available. Tap to update the app."
+            >
+              <View
+                style={[
+                  styles.updateIconContainer,
+                  { backgroundColor: isDark ? "rgba(255, 255, 255, 0.15)" : "rgba(255, 255, 255, 0.25)" },
+                ]}
+              >
+                <Text style={styles.updateIconText}>↓</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 12, paddingRight: 8 }}>
+                <Text style={styles.updateTitle}>Update Available</Text>
+                <Text style={styles.updateSubtitle}>
+                  A new version of the app is ready. Update now for the best experience.
+                </Text>
+              </View>
+              <View style={[styles.updateBtn, { backgroundColor: isDark ? "#F2F2F2" : "#FFFFFF" }]}>
+                <Text style={[styles.updateBtnText, { color: calendarHeaderBg }]}>Update</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        )}
         <View
           style={{
             flex: 1,
@@ -1081,7 +1128,7 @@ const CustomCalendar = ({ navigation }) => {
               flex: 1,
               justifyContent: "center",
               // Grey fills down to the tab bar; cards keep the design height and sit centred.
-              backgroundColor: isJustDark ? "#000000" : isDark ? "#0F172A" : "#E8E8E8",
+              backgroundColor: isJustDark ? "#000000" : isDark ? "#212121" : "#E8E8E8",
             }}
           >
             <SlotItems
@@ -1381,7 +1428,6 @@ const CustomCalendar = ({ navigation }) => {
                         height: 70,
                       }}
                     >
-                      <Text>abc123</Text>
                     </View>
                   )}
                 </View>
@@ -1766,6 +1812,49 @@ const CustomCalendar = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
+  updateWrapper: {
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  updateCardContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  updateIconContainer: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  updateIconText: {
+    color: "#FFFFFF",
+    fontSize: textScale(20),
+    fontWeight: "700",
+  },
+  updateTitle: {
+    color: "#FFFFFF",
+    fontSize: textScale(15),
+    fontWeight: "700",
+  },
+  updateSubtitle: {
+    color: "rgba(255, 255, 255, 0.85)",
+    fontSize: textScale(12),
+    marginTop: 2,
+  },
+  updateBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  updateBtnText: {
+    fontSize: textScale(13),
+    fontWeight: "700",
+  },
   weekContainer: {
     flexDirection: "row",
     justifyContent: "space-around",

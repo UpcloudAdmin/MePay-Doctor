@@ -98,9 +98,9 @@ const ImageSelectorModal: React.FC<ImageSelectorModalProps> = ({
   const textColor = isDark ? appColors.white : '#1A1A1A';
   const subTextColor = isDark ? '#999999' : '#666666';
   const cardBg = isDark ? '#26262A' : '#FAFAFC';
-  const cardBorder = isDark ? '#3A3A3E' : '#EDEDF2';
-  const modalBg = isDark ? '#1C1C1E' : '#FFFFFF';
-  const cancelBg = isDark ? '#2C2C2E' : '#F2F2F7';
+  const cardBorder = isDark ? '#3A3A3A' : '#EDEDF2';
+  const modalBg = isDark ? '#2C2C2C' : '#FFFFFF';
+  const cancelBg = isDark ? '#2C2C2C' : '#F2F2F7';
 
   const handleClose = () => {
     sheetRef?.current?.close();

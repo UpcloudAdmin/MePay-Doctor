@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import React from "react";
 import DatePicker from "react-native-date-picker";
-import { format, isToday } from "date-fns";
+import { format, isToday, subMonths } from "date-fns";
 import Modal from "react-native-modal";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
 import ScreenWrapper from "../../../components/ScreenWrapper";
@@ -22,6 +22,7 @@ import { useState, useEffect } from "react";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { getApiMethod } from "../../../utils/commonFunction";
 import { resolveClinicId } from "../../../utils/clinicHelper";
+import { fonts } from "../../../utils/fonts";
 
 // API: GET /dashboard/today?clinicId=&date=&filter=CASH|ONLINE&sort=date|amount
 const TODAY_FILTERS = [
@@ -45,18 +46,22 @@ const Home = () => {
   const isJustDark = colorScheme === "justDark";
 
   const theme = {
-    background: isJustDark ? "#09090B" : (isDark ? "#0F172A" : "#F8FAFC"),
-    cardBackground: isJustDark ? "#121215" : (isDark ? "#1E293B" : "#FFFFFF"),
-    cardBorder: isJustDark ? "#27272A" : (isDark ? "#334155" : "#E2E8F0"),
-    text: isDark ? "#F8FAFC" : "#0F172A",
-    textSecondary: isDark ? "#CBD5E1" : "#334155",
-    textMuted: isDark ? "#94A3B8" : "#64748B",
-    border: isDark ? "#334155" : "#E2E8F0",
+    background: isJustDark ? "#000000" : (isDark ? "#212121" : "#F7F7FE"),
+    sheetBackground: isJustDark ? "#121212" : (isDark ? "#2C2C2C" : "#FFFFFF"),
+    headerTitle: isDark ? "#FFFFFF" : "#1E3A8A",
+    cardBackground: isJustDark ? "#121212" : (isDark ? "#2C2C2C" : "#FFFFFF"),
+    cardBorder: isJustDark ? "#262626" : (isDark ? "#3A3A3A" : "#ECECF2"),
+    text: isDark ? "#FFFFFF" : "#1F1F1F",
+    textSecondary: isDark ? "#D4D4D4" : "#3A3A3A",
+    textMuted: isDark ? "#A0A0A0" : "#9E9E9E",
+    border: isDark ? "#3A3A3A" : "#D4D4D4",
     headerBg: headerColor || appColors.brown,
-    divider: isDark ? "#1E293B" : "#F1F5F9",
-    dropdownIcon: isDark ? "#94A3B8" : "#64748B",
-    qrBorder: isDark ? "#334155" : "#CBD5E1",
-    chevronColor: isDark ? "#64748B" : "#94A3B8",
+    divider: isDark ? "#2C2C2C" : "#F1F5F9",
+    dropdownIcon: isDark ? "#A0A0A0" : "#64748B",
+    qrBorder: isDark ? "#3A3A3A" : "#CBD5E1",
+    chevronColor: isDark ? "#8A8A8A" : "#8A8A8A",
+    pillBorder: isDark ? "#8A8A8A" : "#4A4A4A",
+    listDivider: isDark ? "#3A3A3A" : "#9E9E9E",
   };
 
   const [dashboardData, setDashboardData] = useState(null);
@@ -243,68 +248,62 @@ const Home = () => {
   const dashboardMetrics = [
     {
       id: 1,
-      title: dashboardData?.target?.title || t("translation.target") || "Target",
+      title: `${format(new Date(), "MMM")} Target`,
       value: dashboardData?.target?.valueDisplay || formatValue(dashboardData?.target),
-      subtitle: dashboardData?.target?.subtitle || "N/A",
+      subtitle: dashboardData?.target?.subtitle || formatSubtitle(dashboardData?.target) || "5% → Month 3",
       icon: getMetricIcon(dashboardData?.target, imagePath.plusicon),
-      color: "#EC4899",
-      badgeBg: isDark ? "rgba(236, 72, 153, 0.16)" : "rgba(236, 72, 153, 0.1)",
-      badgeBorder: "rgba(236, 72, 153, 0.35)",
+      color: "#C0268F",
+      badgeBg: isDark ? "rgba(236, 72, 153, 0.16)" : "#F5DDEF",
       screenName: dashboardData?.target?.screenName || dashboardData?.target?.screen || "Target",
     },
     {
       id: 2,
-      title: dashboardData?.allowancePoints?.title || t("translation.allowancePoints") || "Allowance Points",
+      title: "Allowance Points",
       value: dashboardData?.allowancePoints?.valueDisplay || formatValue(dashboardData?.allowancePoints),
-      subtitle: dashboardData?.allowancePoints?.subtitle || "N/A",
+      subtitle: dashboardData?.allowancePoints?.subtitle || `${format(subMonths(new Date(), 1), "MMMM")} month’s`,
       icon: getMetricIcon(dashboardData?.allowancePoints, "₹"),
-      color: "#F59E0B",
-      badgeBg: isDark ? "rgba(245, 158, 11, 0.16)" : "rgba(245, 158, 11, 0.1)",
-      badgeBorder: "rgba(245, 158, 11, 0.35)",
+      color: "#D9A21B",
+      badgeBg: isDark ? "rgba(245, 158, 11, 0.16)" : "#FDF1C7",
       screenName: dashboardData?.allowancePoints?.screenName || dashboardData?.allowancePoints?.screen || "AllowancePoints",
     },
     {
       id: 3,
-      title: dashboardData?.totalAppointments?.title || t("translation.totalAppointments") || "Total Appointments",
+      title: "Total Appointments",
       value: dashboardData?.totalAppointments?.valueDisplay || formatValue(dashboardData?.totalAppointments?.count),
-      subtitle: dashboardData?.totalAppointments?.subtitle || "N/A",
+      subtitle: dashboardData?.totalAppointments?.subtitle || "New + Repeat Pt’s",
       icon: getMetricIcon(dashboardData?.totalAppointments, "+"),
-      color: "#8B5CF6",
-      badgeBg: isDark ? "rgba(139, 92, 246, 0.16)" : "rgba(139, 92, 246, 0.1)",
-      badgeBorder: "rgba(139, 92, 246, 0.35)",
+      color: "#2323E0",
+      badgeBg: isDark ? "rgba(139, 92, 246, 0.16)" : "#DFE0FA",
       screenName: dashboardData?.totalAppointments?.screenName || dashboardData?.totalAppointments?.screen || "TotalAppointments",
     },
     {
       id: 4,
-      title: dashboardData?.totalEarnings?.title || t("translation.totalEarnings") || "Total Earnings",
+      title: "Total Earnings",
       value: dashboardData?.totalEarnings?.valueDisplay || formatValue(dashboardData?.totalEarnings?.amount),
-      subtitle: dashboardData?.totalEarnings?.subtitle || "N/A",
+      subtitle: dashboardData?.totalEarnings?.subtitle || "Variable pay",
       icon: getMetricIcon(dashboardData?.totalEarnings, imagePath.handCard),
-      color: "#10B981",
-      badgeBg: isDark ? "rgba(16, 185, 129, 0.16)" : "rgba(16, 185, 129, 0.1)",
-      badgeBorder: "rgba(16, 185, 129, 0.35)",
+      color: "#4B47C4",
+      badgeBg: isDark ? "rgba(16, 185, 129, 0.16)" : "#DEDDF6",
       screenName: dashboardData?.totalEarnings?.screenName || dashboardData?.totalEarnings?.screen || "TotalEarnings",
     },
     {
       id: 5,
-      title: dashboardData?.loyaltyCredits?.title || t("translation.loyaltyCredits") || "Loyalty Credits",
+      title: "Settled",
       value: dashboardData?.loyaltyCredits?.valueDisplay || formatValue(dashboardData?.loyaltyCredits?.total),
-      subtitle: dashboardData?.loyaltyCredits?.subtitle || "N/A",
+      subtitle: dashboardData?.loyaltyCredits?.subtitle || "% share as partners",
       icon: getMetricIcon(dashboardData?.loyaltyCredits, imagePath.tick),
-      color: "#06B6D4",
-      badgeBg: isDark ? "rgba(6, 182, 212, 0.16)" : "rgba(6, 182, 212, 0.1)",
-      badgeBorder: "rgba(6, 182, 212, 0.35)",
+      color: "#D2884A",
+      badgeBg: isDark ? "rgba(6, 182, 212, 0.16)" : "#FCE5D3",
       screenName: dashboardData?.loyaltyCredits?.screenName || dashboardData?.loyaltyCredits?.screen || null,
     },
     {
       id: 6,
-      title: dashboardData?.remainingPay?.title || t("translation.remainingPay") || "Remaining Pay",
+      title: "Un-Settled",
       value: dashboardData?.remainingPay?.valueDisplay || getUnsettledValue(dashboardData),
-      subtitle: dashboardData?.remainingPay?.subtitle || "N/A",
+      subtitle: dashboardData?.remainingPay?.subtitle || "Not-declared Apts",
       icon: getMetricIcon(dashboardData?.remainingPay, imagePath.handCard),
-      color: "#F43F5E",
-      badgeBg: isDark ? "rgba(244, 63, 94, 0.16)" : "rgba(244, 63, 94, 0.1)",
-      badgeBorder: "rgba(244, 63, 94, 0.35)",
+      color: "#F07A22",
+      badgeBg: isDark ? "rgba(244, 63, 94, 0.16)" : "#FFF1E6",
       screenName: dashboardData?.remainingPay?.screenName || dashboardData?.remainingPay?.screen || "RemainingPay",
     },
   ];
@@ -312,7 +311,7 @@ const Home = () => {
   const getPaymentTypeColor = (type) => {
     switch (type) {
       case "CASH":
-        return "#4CAF50";
+        return "#3F8F6B";
       case "UPI":
         return "#2196F3";
       case "CREDIT":
@@ -335,7 +334,7 @@ const Home = () => {
           style={[styles.dateSelector, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}
           onPress={() => setIsDatePickerOpen(true)}
         >
-          <Text style={[styles.dateText, { color: theme.textSecondary }]}>{format(selectedDate, "dd EEE, MMM yy")}</Text>
+          <Text style={[styles.dateText, { color: theme.textSecondary }]}>{format(selectedDate, "dd EEE, MMM yy.")}</Text>
           <Image source={imagePath.chevron} style={[styles.dropdownIcon, { tintColor: theme.dropdownIcon }]} />
         </TouchableOpacity>
         <View style={styles.filterButtons}>
@@ -374,7 +373,7 @@ const Home = () => {
           </Text>
         </View>
       ) : (
-        <View style={[styles.appointmentsList, { borderColor: theme.divider }]}>
+        <View style={styles.appointmentsList}>
           {todaysAppointments.map((appointment, index) => {
             const name = appointment.name || appointment.patientName || `Patient ${index + 1}`;
             const paymentType = appointment.paymentType || appointment.paymentMode || "CASH";
@@ -386,13 +385,13 @@ const Home = () => {
                 ? `- ₹${Math.abs(Number(amountStr))}`
                 : `₹${amountStr}`;
             }
-            const amountColor = amountStr.includes("-") || appointment.amountColor === "#F44336" ? "#F44336" : "#4CAF50";
+            const amountColor = amountStr.includes("-") || appointment.amountColor === "#F44336" ? "#EF4444" : "#3F8F6B";
             const hasProfile = appointment.hasProfile || !!appointment.profileImage;
 
             return (
               <View
                 key={appointment.id || index.toString()}
-                style={[styles.appointmentItem, { borderBottomColor: theme.border }]}
+                style={[styles.appointmentItem, { borderBottomColor: theme.listDivider }]}
               >
                 <View style={styles.appointmentTopRow}>
                   {hasProfile && (
@@ -466,13 +465,18 @@ const Home = () => {
 
   return (
     <ScreenWrapper
-      statusBarColor={theme.headerBg}
+      statusBarColor={isDark ? theme.headerBg : theme.background}
     >
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
-        <Text style={styles.headerTitle}>{t("translation.doctorsDashboard") || "Dr's Dashboard"}</Text>
+      <View style={[styles.header, { backgroundColor: isDark ? theme.headerBg : theme.background }]}>
+        {navigation.canGoBack() && (
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} hitSlop={10}>
+            <Image source={imagePath.back} style={[styles.backArrowIcon, { tintColor: theme.headerTitle }]} />
+          </TouchableOpacity>
+        )}
+        <Text style={[styles.headerTitle, { color: theme.headerTitle }]}>Dr’s Dashboard</Text>
       </View>
-      <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 140 }}>
+      <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
 
 
         {/* Dashboard Metrics */}
@@ -489,10 +493,7 @@ const Home = () => {
                   <View
                     style={[
                       styles.iconCircle,
-                      {
-                        backgroundColor: metric.badgeBg,
-                        borderColor: metric.badgeBorder,
-                      },
+                      { backgroundColor: metric.badgeBg },
                     ]}
                   >
                     {typeof metric.icon === "string" ? (
@@ -524,11 +525,11 @@ const Home = () => {
                       </Text>
                     </View>
                   ) : (
-                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.metricValue, { color: theme.text, flexShrink: 1, marginLeft: 8 }]}>{metric.value}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.metricValue, { color: theme.text }]}>{metric.value}</Text>
                   )}
                 </View>
                 <View style={styles.bottomRow}>
-                  <Text numberOfLines={2} style={[styles.metricTitle, { color: theme.text }]}>{metric.title}</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.metricTitle, { color: theme.text }]}>{metric.title}</Text>
                   <View style={styles.subtitleRow}>
                     <Text numberOfLines={1} style={[styles.metricSubtitle, { color: theme.textMuted }]}>{metric.subtitle}</Text>
                     <Image
@@ -547,14 +548,18 @@ const Home = () => {
           <View style={styles.todaysDashHeader}>
             <TouchableOpacity onPress={() => setIsAppointmentsModalVisible(true)}>
               <Text style={[styles.todaysDashTitle, { color: theme.text }]}>
-                {isToday(selectedDate) ? (t("translation.todaysDash") || "Today's Dash") : (t("translation.appointments") || "Appointments")}
+                {isToday(selectedDate) ? "Today’s Dash" : (t("translation.appointments") || "Appointments")}
               </Text>
             </TouchableOpacity>
-            <View style={[styles.summaryPill, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-              <Text numberOfLines={1} style={[styles.summaryText, { color: theme.textSecondary }]}>{todaysSummary.count} Appts | ₹ {todaysSummary.total}</Text>
+            <View style={[styles.summaryPill, { borderColor: theme.pillBorder }]}>
+              <Text numberOfLines={1} style={[styles.summaryText, { color: theme.textSecondary }]}>{todaysSummary.count} Appts</Text>
+              <View style={[styles.summaryDivider, { backgroundColor: theme.textMuted }]} />
+              <Text numberOfLines={1} style={[styles.summaryText, { color: theme.textSecondary }]}>Rs {todaysSummary.total}</Text>
             </View>
           </View>
+        </View>
 
+        <View style={[styles.sheet, { backgroundColor: theme.sheetBackground }]}>
           {renderAppointmentsSection()}
         </View>
       </ScrollView>
@@ -607,60 +612,53 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 10,
-    backgroundColor: appColors.brown,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
   backButton: {
-    marginRight: 16,
-    padding: 4,
+    marginRight: 10,
+    padding: 2,
   },
   backArrowIcon: {
-    width: 24,
-    height: 24,
-    tintColor: "#0047AB",
+    width: 20,
+    height: 20,
+    resizeMode: "contain",
   },
   headerTitle: {
     fontSize: textScale(24),
-    fontWeight: "bold",
-    color: "#FFFFFF",
+    fontFamily: fonts.Inter_Bold,
     flex: 1,
   },
   metricsContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
   },
   metricCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 14,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 4,
-    borderWidth: 1.2,
-    borderColor: "#F0F0F0",
-    width: "48.5%",
-    minHeight: 150,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 12,
+    marginBottom: 16,
+    shadowColor: "#1E1E5A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+    borderWidth: 1,
+    width: "47%",
   },
   metricCardContent: {
-    flex: 1,
     flexDirection: "column",
-    justifyContent: "space-between",
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 14,
+    marginBottom: 10,
   },
   bottomRow: {
     flexDirection: "column",
@@ -672,146 +670,149 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 1,
   },
   metricIcon: {
-    width: 22,
-    height: 22,
+    width: 20,
+    height: 20,
     resizeMode: "contain",
   },
   metricTextIcon: {
-    fontSize: textScale(22),
-    fontWeight: "800",
+    fontSize: textScale(20),
+    fontFamily: fonts.Inter_SemiBold,
   },
   metricValue: {
-    fontSize: textScale(22),
-    fontWeight: "800",
-    letterSpacing: 0.3,
+    flexShrink: 1,
+    marginLeft: 8,
+    fontSize: textScale(18),
+    fontFamily: fonts.Inter_Bold,
   },
   valueRow: {
     flexDirection: "row",
     alignItems: "baseline",
   },
   numeratorText: {
-    fontSize: textScale(16),
-    fontWeight: "600",
+    fontSize: textScale(18),
+    fontFamily: fonts.Inter_Regular,
   },
   denominatorText: {
-    fontSize: textScale(24),
-    fontWeight: "800",
+    fontSize: textScale(18),
+    fontFamily: fonts.Inter_Bold,
   },
   metricTitle: {
-    fontSize: textScale(14),
-    fontWeight: "700",
-    marginBottom: 2,
-    letterSpacing: 0.2,
+    fontSize: textScale(16),
+    fontFamily: fonts.Inter_SemiBold,
   },
   metricSubtitle: {
     flex: 1,
     marginRight: 6,
-    fontSize: textScale(11),
-    fontWeight: "500",
+    fontSize: textScale(13),
+    fontFamily: fonts.Inter_Regular,
   },
   arrowIcon: {
-    width: 12,
-    height: 12,
-    tintColor: "#CCCCCC",
+    width: 10,
+    height: 10,
     resizeMode: "contain",
   },
   todaysDashContainer: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
   todaysDashHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
   },
   todaysDashTitle: {
-    fontSize: textScale(20),
-    fontWeight: "bold",
-    color: "#000000",
+    fontSize: textScale(18),
+    fontFamily: fonts.Inter_Bold,
   },
   summaryPill: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+  },
+  summaryDivider: {
+    width: 1,
+    height: 16,
+    marginHorizontal: 8,
   },
   summaryText: {
     fontSize: textScale(14),
-    color: "#666666",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Regular,
+  },
+  sheet: {
+    flex: 1,
+    borderTopLeftRadius: 36,
+    borderTopRightRadius: 36,
+    paddingHorizontal: 20,
+    paddingTop: 28,
+    paddingBottom: 140,
   },
   dateFilterContainer: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
+    marginBottom: 12,
   },
   dateSelector: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 2,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
-    width: "45%",
     justifyContent: "space-between",
+    gap: 8,
   },
   dateText: {
     fontSize: textScale(14),
-    color: "#333333",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Regular,
   },
   filterButtons: {
     flexDirection: "row",
-    gap: 8,
-    width: "50%",
+    gap: 24,
     justifyContent: "flex-end",
   },
   filterButton: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 2,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
-    minWidth: 80,
+    gap: 8,
     justifyContent: "space-between",
   },
   filterButtonText: {
     fontSize: textScale(14),
-    color: "#333333",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Regular,
   },
   dropdownIcon: {
-    width: 12,
-    height: 12,
-    tintColor: "#666666",
+    width: 10,
+    height: 10,
+    resizeMode: "contain",
     transform: [{ rotate: "90deg" }],
   },
   appointmentsList: {
     marginBottom: 20,
-    borderTopWidth: 1,
-    borderColor: "#F0F0F0",
   },
   appointmentItem: {
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
-    borderColor: "#E0E0E0",
   },
   appointmentTopRow: {
     flexDirection: "row",
@@ -827,40 +828,38 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   nameAndBadgeColumn: {
     flex: 1,
   },
   patientName: {
-    fontSize: textScale(18),
-    fontWeight: "bold",
-    color: "#000000",
+    fontSize: textScale(16),
+    fontFamily: fonts.Inter_SemiBold,
     marginBottom: 4,
   },
   paymentRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
   },
   paymentBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 1,
   },
   paymentBadgeText: {
     fontSize: textScale(12),
-    fontWeight: "bold",
+    fontFamily: fonts.Inter_Bold,
     color: "#FFFFFF",
   },
   dayText: {
     fontSize: textScale(14),
-    color: "#333333",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Regular,
   },
   amountText: {
-    fontSize: textScale(18),
-    fontWeight: "500",
+    fontSize: textScale(16),
+    fontFamily: fonts.Inter_Regular,
   },
   appointmentBottomRow: {
     flexDirection: "row",
@@ -877,7 +876,7 @@ const styles = StyleSheet.create({
   additionalInfoText: {
     fontSize: textScale(20),
     color: "#000000",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Medium,
   },
   qrBadge: {
     flexDirection: "row",
@@ -898,7 +897,7 @@ const styles = StyleSheet.create({
   qrBadgeText: {
     fontSize: textScale(18),
     color: "#333333",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Medium,
   },
   bottomRowRight: {
     flex: 1,
@@ -907,7 +906,7 @@ const styles = StyleSheet.create({
   noteText: {
     fontSize: textScale(16),
     color: "#FF4D4D",
-    fontWeight: "500",
+    fontFamily: fonts.Inter_Medium,
   },
   bottomModal: {
     justifyContent: "flex-end",
@@ -941,6 +940,6 @@ const styles = StyleSheet.create({
   },
   noAppointmentsText: {
     fontSize: textScale(16),
-    fontWeight: "600",
+    fontFamily: fonts.Inter_SemiBold,
   },
 });

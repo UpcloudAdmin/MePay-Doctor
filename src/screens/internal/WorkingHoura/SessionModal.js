@@ -4,7 +4,6 @@ import Modal from "react-native-modal";
 import DatePicker from "react-native-date-picker";
 import moment from "moment";
 import { textScale } from "../../../utils/responsiveStyle";
-import { appColors } from "../../../utils/appColors";
 
 const SessionModal = ({
   isVisible,
@@ -14,6 +13,9 @@ const SessionModal = ({
   customCalendar,
   initialSession,
   sessionNumber = 1,
+  title,
+  subtitle,
+  isDark = false,
 }) => {
   const parseInitialTime = (time) => {
     if (!time) return null;
@@ -97,6 +99,17 @@ const SessionModal = ({
     setVisible(false);
   };
 
+  // Design: iOS shows the wheel; Android shows straight numbers with white divider lines
+  const cardBg = isDark ? "#1C1C1E" : "#F2F2F7";
+  const separator = isDark ? "#3A3A3C" : "#D1D1D6";
+  const pickerProps = {
+    mode: "time",
+    minuteInterval: 15,
+    theme: isDark ? "dark" : "light",
+    style: { height: 150, width: 120 },
+    ...(Platform.OS === "android" ? { dividerColor: "#FFFFFF" } : {}),
+  };
+
   return (
     <Modal
       isVisible={isVisible}
@@ -105,178 +118,83 @@ const SessionModal = ({
       animationIn="slideInUp"
       animationOut="slideOutDown"
     >
-      <View
-        style={{
-          backgroundColor: "#FFFFFF",
-          borderTopLeftRadius: 24,
-          borderTopRightRadius: 24,
-          paddingHorizontal: 24,
-          paddingTop: 20,
-          paddingBottom: Platform.OS === "ios" ? 34 : 24,
-        }}
-      >
-        {/* Header Title */}
-        <View style={{ alignItems: "center", marginBottom: 12 }}>
-          <Text style={{ fontSize: textScale(18), fontWeight: "700", color: "#0F172A" }}>
-            {initialSession ? "Edit Session" : "Add Session"}
-          </Text>
-        </View>
-
-        {/* Side-by-Side Wheel Time Pickers */}
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginVertical: 12,
-          }}
-        >
-          {/* From Column */}
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <Text
-              style={{
-                fontSize: textScale(14),
-                fontWeight: "600",
-                color: "#EA580C",
-                marginBottom: 8,
-              }}
-            >
-              From
+      <View style={{ paddingHorizontal: 8, paddingBottom: Platform.OS === "ios" ? 34 : 16 }}>
+        {/* Main card */}
+        <View style={[styles.card, { backgroundColor: cardBg }]}>
+          <View style={styles.titleBox}>
+            <Text style={styles.title} numberOfLines={2}>
+              {title || (initialSession ? "Edit Session" : "Add Session")}
             </Text>
-            <DatePicker
-              date={date?.start || new Date()}
-              mode="time"
-              minuteInterval={15}
-              onDateChange={(selectedDate) => {
-                setDate((prev) => {
-                  const newStart = selectedDate;
-                  const adjustedEnd = validateAndAdjustTime(newStart, prev.end);
-                  return { start: newStart, end: adjustedEnd };
-                });
-              }}
-              style={{ height: 150, width: 125 }}
-              theme="light"
-            />
+            {!!subtitle && (
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            )}
+          </View>
+          <View style={[styles.line, { backgroundColor: separator }]} />
+
+          <View style={styles.pickersRow}>
+            <View style={styles.pickerCol}>
+              <Text style={styles.pickerLabel}>From</Text>
+              <DatePicker
+                {...pickerProps}
+                date={date?.start || new Date()}
+                onDateChange={(selectedDate) => {
+                  setDate((prev) => {
+                    const newStart = selectedDate;
+                    const adjustedEnd = validateAndAdjustTime(newStart, prev.end);
+                    return { start: newStart, end: adjustedEnd };
+                  });
+                }}
+              />
+            </View>
+
+            <Text style={styles.toText}>to</Text>
+
+            <View style={styles.pickerCol}>
+              <Text style={styles.pickerLabel}>Till</Text>
+              <DatePicker
+                {...pickerProps}
+                date={date?.end || new Date()}
+                onDateChange={(selectedDate) => {
+                  setDate((prev) => {
+                    const validatedEnd = validateAndAdjustTime(prev.start, selectedDate);
+                    return { ...prev, end: validatedEnd };
+                  });
+                }}
+              />
+            </View>
           </View>
 
-          {/* 'to' Separator */}
-          <Text
-            style={{
-              fontSize: textScale(15),
-              fontWeight: "600",
-              color: "#94A3B8",
-              marginTop: 24,
-              marginHorizontal: 4,
-            }}
-          >
-            to
-          </Text>
-
-          {/* Till Column */}
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <Text
-              style={{
-                fontSize: textScale(14),
-                fontWeight: "600",
-                color: "#EA580C",
-                marginBottom: 8,
-              }}
-            >
-              Till
-            </Text>
-            <DatePicker
-              date={date?.end || new Date()}
-              mode="time"
-              minuteInterval={15}
-              onDateChange={(selectedDate) => {
-                setDate((prev) => {
-                  const newEnd = selectedDate;
-                  const validatedEnd = validateAndAdjustTime(prev.start, newEnd);
-                  return { ...prev, end: validatedEnd };
-                });
-              }}
-              style={{ height: 150, width: 125 }}
-              theme="light"
-            />
-          </View>
-        </View>
-
-        {/* Confirm Button */}
-        <TouchableOpacity
-          onPress={onConfirm}
-          activeOpacity={0.8}
-          style={{
-            backgroundColor: "#007AFF",
-            height: 50,
-            borderRadius: 14,
-            justifyContent: "center",
-            alignItems: "center",
-            marginTop: 16,
-            shadowColor: "#007AFF",
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.2,
-            shadowRadius: 8,
-            elevation: 3,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: textScale(16),
-              color: "#FFFFFF",
-              fontWeight: "700",
-            }}
-          >
-            Confirm
-          </Text>
-        </TouchableOpacity>
-
-        {/* Delete Session Button (When editing) */}
-        {!!initialSession && !!onDelete && (
-          <TouchableOpacity
-            onPress={() => {
-              onDelete();
-              setVisible(false);
-            }}
-            activeOpacity={0.7}
-            style={{
-              height: 44,
-              justifyContent: "center",
-              alignItems: "center",
-              marginTop: 6,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: textScale(15),
-                color: "#EF4444",
-                fontWeight: "600",
-              }}
-            >
-              Delete Session
-            </Text>
+          <View style={[styles.line, { backgroundColor: separator }]} />
+          <TouchableOpacity onPress={onConfirm} activeOpacity={0.6} style={styles.actionRow}>
+            <Text style={styles.confirmText}>Confirm</Text>
           </TouchableOpacity>
-        )}
 
-        {/* Cancel Button */}
+          {!!initialSession && !!onDelete && (
+            <>
+              <View style={[styles.line, { backgroundColor: separator }]} />
+              <TouchableOpacity
+                onPress={() => {
+                  onDelete();
+                  setVisible(false);
+                }}
+                activeOpacity={0.6}
+                style={styles.actionRow}
+              >
+                <Text style={styles.deleteText}>Delete Session</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+
+        {/* Separate Cancel card */}
         <TouchableOpacity
           onPress={() => setVisible(false)}
           activeOpacity={0.7}
-          style={{
-            height: 44,
-            justifyContent: "center",
-            alignItems: "center",
-            marginTop: 4,
-          }}
+          style={[styles.card, styles.actionRow, { backgroundColor: isDark ? "#2C2C2E" : "#FFFFFF", marginTop: 8 }]}
         >
-          <Text
-            style={{
-              fontSize: textScale(15),
-              color: "#64748B",
-              fontWeight: "600",
-            }}
-          >
-            Cancel
-          </Text>
+          <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
       </View>
     </Modal>
@@ -285,4 +203,74 @@ const SessionModal = ({
 
 export default SessionModal;
 
-const styles = StyleSheet.create({});
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  titleBox: {
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  title: {
+    fontSize: textScale(13),
+    fontWeight: "600",
+    color: "#8E8E93",
+    textAlign: "center",
+  },
+  subtitle: {
+    fontSize: textScale(12),
+    color: "#8E8E93",
+    marginTop: 2,
+  },
+  line: {
+    height: StyleSheet.hairlineWidth,
+  },
+  pickersRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  pickerCol: {
+    flex: 1,
+    alignItems: "center",
+  },
+  pickerLabel: {
+    alignSelf: "flex-start",
+    marginLeft: 8,
+    fontSize: textScale(14),
+    fontWeight: "600",
+    color: "#EA580C",
+    marginBottom: 4,
+  },
+  toText: {
+    fontSize: textScale(15),
+    fontWeight: "600",
+    color: "#8E8E93",
+    marginTop: 20,
+    marginHorizontal: 4,
+  },
+  actionRow: {
+    height: 56,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  confirmText: {
+    fontSize: textScale(18),
+    color: "#007AFF",
+    fontWeight: "600",
+  },
+  deleteText: {
+    fontSize: textScale(17),
+    color: "#FF3B30",
+    fontWeight: "500",
+  },
+  cancelText: {
+    fontSize: textScale(18),
+    color: "#007AFF",
+    fontWeight: "700",
+  },
+});

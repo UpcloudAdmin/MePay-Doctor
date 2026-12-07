@@ -21,6 +21,7 @@ import ProfileBar from "../../../components/ProfileBar";
 import CustomLoader from "../../../components/customLoader";
 import { BlurView } from "@react-native-community/blur";
 
+import { useIsFocused } from "@react-navigation/native";
 import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvider";
 import { imagePath } from "../../../utils/imagePath";
 import RBSheet from "react-native-raw-bottom-sheet";
@@ -36,6 +37,7 @@ import { AppStorage } from "../../../utils/mmkvStorage";
 import moment from "moment";
 import { getApiMethod, openSupportEmail, getPostMethod } from "../../../utils/commonFunction";
 import CustomMessage from "../../../utils/CustomMessage";
+import { calculatePersonalProfilePercentage, normalizeProfileForProgress } from "../../../utils/profileProgressHelper";
 
 const formatTimeToAMPM = (timeStr) => {
   if (!timeStr) return "";
@@ -107,10 +109,11 @@ const parseWorkingHoursResponse = (res) => {
 };
 
 const Profile = ({ navigation }) => {
-  const { colorScheme, headerColor } = useAppCommonDataProvider();
+  const { colorScheme, headerColor, memberShip } = useAppCommonDataProvider();
   const userBottomSheetRef = useRef();
   const dispatch = useDispatch();
   const { t } = useLocalization();
+  const isFocused = useIsFocused();
   const [appVersion, setAppVersion] = useState("v 1.0"); // Default version
 
   const handleOpenBottomSheet = useCallback(() => {
@@ -140,6 +143,8 @@ const Profile = ({ navigation }) => {
   const { isLoading: isProfileLoading, data: getProfileData } = getProfileState;
 
   const doctorEducationList = useSelector((state) => state?.doctor?.educationList || []);
+  const doctorSpecialtyList = useSelector((state) => state?.doctor?.specialtyList || state?.SpecialtyList?.specialty || []);
+  const doctorMembershipList = useSelector((state) => state?.doctor?.membershipList || []);
   const profileDraft = useSelector((state) => state?.doctor?.profileDraft || {});
   const clinicProfileState = useSelector(
     (store) => store?.clinic?.clinicProfile || store?.getClinicProfile || {}
@@ -149,39 +154,43 @@ const Profile = ({ navigation }) => {
   const [imageError, setImageError] = useState(false);
 
   const personalProfilePercentage = useMemo(() => {
-    const pData = getProfileData?.doctorProfile || getProfileData || {};
-    const dDraft = profileDraft || {};
-
-    const hasName = Boolean(pData.firstName || pData.name || dDraft.firstName);
-    const hasEmail = Boolean(pData.email || pData.user?.email || dDraft.email);
-    const hasStream = Boolean(
-      (Array.isArray(pData.streamDetails) && pData.streamDetails.length > 0) ||
-      pData.stream ||
-      (Array.isArray(dDraft.streamDetails) && dDraft.streamDetails.length > 0)
-    );
-    const hasDegree = Boolean(
-      (Array.isArray(pData.degreeDetails) && pData.degreeDetails.length > 0) ||
-      pData.degree ||
-      (Array.isArray(doctorEducationList) && doctorEducationList.length > 0)
-    );
-
-    if (hasName && hasEmail && (hasStream || hasDegree)) {
-      return 100;
+    // Server value is the single source of truth (same number as the Personal Profile header)
+    const rawPct = profileData?.profilePercentage ?? profileData?.data?.profilePercentage;
+    const serverPct =
+      rawPct !== undefined && rawPct !== null && String(rawPct).trim() !== ""
+        ? Number(rawPct)
+        : NaN;
+    if (Number.isFinite(serverPct)) {
+      return Math.max(0, Math.min(100, serverPct));
     }
+    try {
+      const raw = Array.isArray(getProfileData) ? getProfileData[0] : getProfileData;
+      const normalized = normalizeProfileForProgress(raw || {});
+      // draft values (unsaved edits) fill any gaps, same as the Personal Profile screen
+      const merged = { ...normalized };
+      Object.keys(profileDraft || {}).forEach((k) => {
+        const v = merged[k];
+        if (v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && v.length === 0)) {
+          merged[k] = profileDraft[k];
+        }
+      });
 
-    const val =
-      profileData?.personalProfilePercentage ??
-      profileData?.profilePercentage ??
-      profileData?.data?.profilePercentage;
+      const hasMembership = Boolean(
+        (Array.isArray(doctorMembershipList) && doctorMembershipList.length > 0) ||
+        (Array.isArray(memberShip) && memberShip.length > 0) ||
+                raw?.professionalMembershipDetails?.[0]?.name
+      );
 
-    if (typeof val === "number" && val > 0) {
-      if (hasName && hasEmail) return 100;
-      return val;
+      return calculatePersonalProfilePercentage(merged, {
+        specialtyList: doctorSpecialtyList,
+        educationList: doctorEducationList,
+        hasMembership,
+      });
+    } catch (e) {
+      console.log("Profile percentage error:", e);
+      return 0;
     }
-
-    if (hasName || hasEmail) return 100;
-    return 100;
-  }, [profileData, getProfileData, profileDraft, doctorEducationList]);
+  }, [profileData, getProfileData, profileDraft, doctorEducationList, doctorSpecialtyList, doctorMembershipList, memberShip]);
 
   const clinicProfilePercentage = useMemo(() => {
     const activeClinic = (Array.isArray(clinicList) && clinicList.length > 0)
@@ -255,8 +264,8 @@ const Profile = ({ navigation }) => {
         }
         const todayStr = moment().format("YYYY-MM-DD");
         dispatch(todaysWorkingHourCallHit({ clinicId: clinicId || "", date: todayStr }));
-        dispatch(ProfilePercentage());
-        dispatch(getProfileHit());
+        dispatch(ProfilePercentage({ showGlobalLoader: false }));
+        dispatch(getProfileHit({ showGlobalLoader: false }));
       } catch (error) {
         console.error("Error initializing profile data:", error);
       }
@@ -264,6 +273,12 @@ const Profile = ({ navigation }) => {
 
     initializeData();
   }, [dispatch]);
+
+  useEffect(() => {
+    if (isFocused) {
+      dispatch(ProfilePercentage({ showGlobalLoader: false }));
+    }
+  }, [isFocused, dispatch]);
 
   useEffect(() => {
     const fetchAppVersion = async () => {

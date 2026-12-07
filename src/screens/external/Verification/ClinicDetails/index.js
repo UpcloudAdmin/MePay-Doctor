@@ -154,7 +154,7 @@ const ClinicDetails = ({ navigation, route }) => {
 
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === 'light' ? appColors?.white : 'black'}
+      statusBarColor={colorScheme === 'light' ? appColors?.white : appColors?.black}
     >
       <KeyboardAwareScrollView
         keyboardShouldPersistTaps="handled"
@@ -210,14 +210,14 @@ const ClinicDetails = ({ navigation, route }) => {
                       borderColor: isSelected
                         ? appColors?.purple || "#8B5CF6"
                         : isDark
-                          ? "#334155"
+                          ? "#3A3A3A"
                           : "#E2E8F0",
                       backgroundColor: isSelected
                         ? isDark
                           ? "rgba(139, 92, 246, 0.25)"
                           : "#F3E8FF"
                         : isDark
-                          ? "#0F172A"
+                          ? "#212121"
                           : "#FAFAFA",
                       alignItems: "center",
                       justifyContent: "center",
@@ -244,7 +244,7 @@ const ClinicDetails = ({ navigation, route }) => {
                             ? "#C084FC"
                             : "#7E22CE"
                           : isDark
-                            ? "#94A3B8"
+                            ? "#A0A0A0"
                             : "#64748B",
                       }}
                     >
@@ -350,7 +350,7 @@ const ClinicDetails = ({ navigation, route }) => {
                     letterSpacing: 0.3,
                   },
                   listView: {
-                    backgroundColor: colorScheme === 'light' ? 'white' : 'black',
+                    backgroundColor: colorScheme === 'light' ? 'white' : appColors.black,
                     position: 'absolute',
                     top: 50,
                     width: '100%',
@@ -522,7 +522,7 @@ const ClinicDetails = ({ navigation, route }) => {
               styles.dropdownModal,
               {
                 backgroundColor:
-                  colorScheme === 'light' ? '#FFFFFF' : '#1E293B',
+                  colorScheme === 'light' ? '#FFFFFF' : '#2C2C2C',
               },
             ]}
           >
@@ -530,7 +530,7 @@ const ClinicDetails = ({ navigation, route }) => {
             <Text
               style={[
                 styles.dropdownTitle,
-                { color: colorScheme === 'light' ? '#0F172A' : '#F8FAFC' },
+                { color: colorScheme === 'light' ? '#0F172A' : '#FFFFFF' },
               ]}
             >
               Select Clinic Type
@@ -551,12 +551,12 @@ const ClinicDetails = ({ navigation, route }) => {
                             ? 'rgba(139, 92, 246, 0.25)'
                             : '#F3E8FF'
                           : isDark
-                            ? '#0F172A'
+                            ? '#212121'
                             : '#F8FAFC',
                         borderColor: isSelected
                           ? appColors?.purple || '#8B5CF6'
                           : isDark
-                            ? '#334155'
+                            ? '#3A3A3A'
                             : '#E2E8F0',
                         borderWidth: isSelected ? 2 : 1,
                       },
@@ -619,7 +619,7 @@ const ClinicDetails = ({ navigation, route }) => {
               styles.dropdownModal,
               {
                 backgroundColor:
-                  colorScheme === 'light' ? '#FFFFFF' : '#1E293B',
+                  colorScheme === 'light' ? '#FFFFFF' : '#2C2C2C',
               },
             ]}
           >
@@ -627,7 +627,7 @@ const ClinicDetails = ({ navigation, route }) => {
             <Text
               style={[
                 styles.dropdownTitle,
-                { color: colorScheme === 'light' ? '#0F172A' : '#F8FAFC' },
+                { color: colorScheme === 'light' ? '#0F172A' : '#FFFFFF' },
               ]}
             >
               Select Stream
@@ -648,12 +648,12 @@ const ClinicDetails = ({ navigation, route }) => {
                             ? 'rgba(139, 92, 246, 0.25)'
                             : '#F3E8FF'
                           : isDark
-                            ? '#0F172A'
+                            ? '#212121'
                             : '#F8FAFC',
                         borderColor: isSelected
                           ? appColors?.purple || '#8B5CF6'
                           : isDark
-                            ? '#334155'
+                            ? '#3A3A3A'
                             : '#E2E8F0',
                         borderWidth: isSelected ? 2 : 1,
                       },

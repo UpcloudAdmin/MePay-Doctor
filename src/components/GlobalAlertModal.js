@@ -103,14 +103,14 @@ const GlobalAlertModal = () => {
   }
 
   // Dynamic Theme Palette based on colorScheme (Light / Dark / Just Dark)
-  let overlayBg = 'rgba(15, 23, 42, 0.75)';
-  let cardBg = '#0F172A';
-  let cardBorder = '#334155';
+  let overlayBg = 'rgba(0, 0, 0, 0.75)';
+  let cardBg = '#2C2C2C';
+  let cardBorder = '#3A3A3A';
   let titleColor = '#FFFFFF';
-  let messageColor = '#94A3B8';
-  let cancelBtnBg = '#1E293B';
-  let cancelBtnText = '#CBD5E1';
-  let cancelBtnBorder = '#334155';
+  let messageColor = '#A0A0A0';
+  let cancelBtnBg = '#212121';
+  let cancelBtnText = '#D4D4D4';
+  let cancelBtnBorder = '#3A3A3A';
   let badgeBg = `${statusColor}25`;
 
   if (isLight) {

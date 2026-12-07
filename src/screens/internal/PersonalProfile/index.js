@@ -14,8 +14,9 @@ import {
   Animated,
   Image,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import ScreenWrapper from "../../../components/ScreenWrapper";
 import KeyboardToolbar from "../../../components/KeyboardToolbar";
 import { appColors } from "../../../utils/appColors";
@@ -24,9 +25,10 @@ import DatePicker from "react-native-date-picker";
 import moment from "moment";
 import RightButton from "../../../components/RightButton/RightButton";
 import { useSelector, useDispatch } from "react-redux";
-import { getStreamHit, getSpecialityHit, getDegreeHit } from "../../../features/lookup/lookupSlice";
-import { SubmitProfileHit, getProfileHit, ProfilePercentage, sendEmailOtpHit, verifyEmailOtpHit, updateContactHit } from "../../../features/profile/profileSlice";
-import { addSpecialty, addMembership, updateProfileDraft, addEducation } from "../../../features/doctor/doctorSlice";
+import { getStreamHit, getSpecialityHit, getDegreeHit, getMembershipHit } from "../../../features/lookup/lookupSlice";
+import { calculatePersonalProfilePercentage } from "../../../utils/profileProgressHelper";
+import { SubmitProfileHit, getProfileHit, getDisplayProfileHit, ProfilePercentage, sendEmailOtpHit, verifyEmailOtpHit, updateContactHit, getAccountsSettingHit } from "../../../features/profile/profileSlice";
+import { addSpecialty, addMembership, updateProfileDraft, addEducation, getDoctorsCardHit } from "../../../features/doctor/doctorSlice";
 import { textScale } from "../../../utils/responsiveStyle";
 import { useIsFocused } from "@react-navigation/native";
 import { BlurView } from "@react-native-community/blur";
@@ -36,6 +38,8 @@ import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
 import { useLocalization } from "../../../providers/LocalizationProvider";
 import { imagePath } from "../../../utils/imagePath";
 import Svg, { Path, Line } from "react-native-svg";
+import { resolveEducationNames } from "./educationNames";
+import { FIELD_UNDERLINE_WIDTH, getFieldUnderlineColor } from "../../../utils/fieldUnderline";
 
 const styles = StyleSheet.create({
   headerContainer: {
@@ -157,6 +161,12 @@ const styles = StyleSheet.create({
     fontSize: textScale(16),
     fontWeight: "bold",
   },
+  helperText: {
+    color: "#9CA3AF",
+    fontSize: textScale(12),
+    marginTop: 4,
+    marginLeft: 4,
+  },
   errorText: {
     color: "#FF3B30",
     fontSize: textScale(12),
@@ -237,6 +247,10 @@ const styles = StyleSheet.create({
   },
 });
 
+// Same underline thickness + colour as every other field in the app.
+const getUnderlineColor = getFieldUnderlineColor;
+const UNDERLINE_WIDTH = FIELD_UNDERLINE_WIDTH;
+
 const FloatingDropdownField = ({
   label,
   value,
@@ -302,6 +316,7 @@ const FloatingDropdownField = ({
         <View
           style={[
             styles.fieldInputContainer,
+            { borderBottomWidth: UNDERLINE_WIDTH, borderBottomColor: getUnderlineColor(colorScheme) },
             hasError && styles.errorInputContainer,
           ]}
         >
@@ -344,6 +359,7 @@ const RenderField = ({
   isVerifying = false,
   verifiedEmailRef = null,
   setIsEmailVerified = null,
+  hasUserEditedRef = null,
 }) => {
   const dispatch = useDispatch();
   const fieldValue = value ?? (profileData && profileData[textInputId]) ?? "";
@@ -383,6 +399,7 @@ const RenderField = ({
       }
     }
 
+    if (hasUserEditedRef) hasUserEditedRef.current = true;
     setProfileData((prev) => ({ ...prev, [textInputId]: formattedValue }));
     if (setIsProfileSaved) {
       setIsProfileSaved(false);
@@ -397,7 +414,7 @@ const RenderField = ({
 
   const isDark = colorScheme === "dark" || colorScheme === "justDark";
   const labelColor = hasError ? "#FF3B30" : "#9CA3AF";
-  const answerTextColor = isDark ? "#F8FAFC" : "#0F172A";
+  const answerTextColor = isDark ? "#FFFFFF" : "#0F172A";
 
   const labelTop = animatedValue.interpolate({
     inputRange: [0, 1],
@@ -433,6 +450,11 @@ const RenderField = ({
           hasError && styles.errorInputContainer,
           multiline && styles.aboutInputContainer,
           { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+          !hasError && { borderBottomWidth: UNDERLINE_WIDTH, borderBottomColor: getUnderlineColor(colorScheme) },
+          multiline && !hasError && {
+            borderColor: isDark ? "#4B5563" : "#CBD5E1",
+            backgroundColor: isDark ? "rgba(255, 255, 255, 0.04)" : "transparent",
+          },
         ]}
       >
         {multiline && !editable ? (
@@ -469,18 +491,27 @@ const RenderField = ({
         )}
         {isVerified && (
           <View
+            accessibilityLabel="Email verified"
             style={{
-              flexDirection: "row",
-              alignItems: "center",
-              backgroundColor: "#E8F5E9",
-              paddingHorizontal: 8,
-              paddingVertical: 4,
+              width: 24,
+              height: 24,
               borderRadius: 12,
+              backgroundColor: "#22C55E",
+              alignItems: "center",
+              justifyContent: "center",
               marginLeft: 8,
             }}
           >
-            <Text style={{ color: "#2E7D32", fontSize: textScale(12), fontWeight: "700", marginRight: 3 }}>✓</Text>
-            <Text style={{ color: "#2E7D32", fontSize: textScale(12), fontWeight: "600" }}>Verified</Text>
+            <Svg width={14} height={14} viewBox="0 0 24 24">
+              <Path
+                d="M5 12.5l4.5 4.5L19 7.5"
+                stroke="#FFF"
+                strokeWidth={3}
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </Svg>
           </View>
         )}
         {!isVerified && onVerifyPress && fieldValue?.trim()?.length > 0 && (
@@ -534,6 +565,8 @@ const ItemSelector = ({
   onStreamChange,
   navigation,
   setIsProfileSaved = null,
+  disabled = false,
+  helperText = "",
 }) => {
   const dispatch = useDispatch();
   const [modalVisible, setModalVisible] = useState(false);
@@ -619,20 +652,30 @@ const ItemSelector = ({
       </Animated.Text>
 
       <TouchableOpacity
-        activeOpacity={0.7}
+        activeOpacity={disabled ? 1 : 0.7}
+        disabled={disabled}
         onPress={() => setModalVisible(true)}
       >
-        <View style={[styles.fieldInputContainer, hasError && styles.errorInputContainer]}>
+        <View
+          style={[
+            styles.fieldInputContainer,
+            { borderBottomWidth: UNDERLINE_WIDTH, borderBottomColor: getUnderlineColor(colorScheme) },
+            hasError && styles.errorInputContainer,
+          ]}
+        >
           <Text style={[styles.fieldInput, { color: textColor, fontWeight: "bold" }]}>
             {isFilled ? value : ""}
           </Text>
         </View>
       </TouchableOpacity>
       {hasError && <Text style={styles.errorText}>{hasError}</Text>}
+      {!hasError && disabled && !!helperText && (
+        <Text style={styles.helperText}>{helperText}</Text>
+      )}
 
       {/* Custom Modal Picker */}
       <Modal
-        visible={modalVisible}
+        visible={modalVisible && !disabled}
         transparent={true}
         animationType="fade"
         onRequestClose={() => setModalVisible(false)}
@@ -939,55 +982,136 @@ const validateEmail = (email) => {
   return "";
 };
 
+// get-profile returns data as an array [profileObj] or directly as an object.
+const unwrapProfile = (profileState) => (Array.isArray(profileState) ? profileState[0] : profileState) || {};
+
+const hasAddressContent = (addr) => {
+  if (!addr || typeof addr !== "object") return false;
+  return Boolean(
+    String(addr.homeAddress || addr.address || "").trim() ||
+    String(addr.city || "").trim() ||
+    String(addr.state || "").trim() ||
+    String(addr.pincode || addr.zipCode || "").trim()
+  );
+};
+
+// get-profile data[0].verified.email is the only email-verification flag.
+// (doctorProfile.verified is KYC status, not email.) Only counts when the
+// email in the field is the same one the server verified.
+const isServerEmailVerified = (profile, fieldEmail, accountsSetting = null) => {
+  if (!profile) return false;
+  const flag =
+    profile?.verified?.email === true ||
+    profile?.user?.verified?.email === true ||
+    profile?.isEmailVerified === true ||
+    profile?.emailVerified === true ||
+    accountsSetting?.verified?.email === true;
+  if (!flag) return false;
+  const serverEmail = String(
+    profile?.email || profile?.user?.email || accountsSetting?.email || ""
+  ).trim().toLowerCase();
+  const typed = String(fieldEmail || "").trim().toLowerCase();
+  return Boolean(serverEmail) && (!typed || typed === serverEmail);
+};
+
 const PersonalProfile = ({ navigation, route }) => {
   const StreamState = useSelector((state) => state?.lookup?.stream?.data || state?.stream?.data);
   const SpecialityState = useSelector((state) => state?.lookup?.speciality || state?.speciality);
   const ProfileState = useSelector((state) => state?.profile?.profile?.data || state?.getProfile?.data);
+  const AccountsSetting = useSelector((state) => {
+    const raw = state?.profile?.accountsSetting?.data;
+    return raw?.data ? raw.data : raw;
+  });
   const ProfileLoading = useSelector((state) => state?.profile?.profile?.isLoading ?? state?.getProfile?.isLoading);
   const ProfileError = useSelector((state) => state?.profile?.profile?.isError ?? state?.getProfile?.isError);
   const doctorSpecialtyList = useSelector((state) => state?.doctor?.specialtyList || state?.SpecialtyList?.specialty || []);
   const doctorMembershipList = useSelector((state) => state?.doctor?.membershipList || []);
+  const serverPercentageData = useSelector((state) => state?.profile?.percentage?.data || state?.ProfilePercentage?.data);
+  const membershipLookupState = useSelector((state) => state?.lookup?.membership || state?.membership || {});
   const doctorEducationList = useSelector((state) => state?.doctor?.educationList || []);
   const profileDraft = useSelector((state) => state?.doctor?.profileDraft || {});
 
+  // Specialities picked on the SelectSpecial screen win over the server copy
+  // until the profile is saved, even if the profile re-initializes meanwhile.
+  const specialtyEditedRef = useRef(false);
+  const latestSpecialtyListRef = useRef(doctorSpecialtyList);
+  latestSpecialtyListRef.current = doctorSpecialtyList;
+  // Same for memberships and degrees picked on their own screens
+  const membershipPickedRef = useRef(false);
+  const latestMembershipListRef = useRef(doctorMembershipList);
+  latestMembershipListRef.current = doctorMembershipList;
+  const educationPickedRef = useRef(false);
+
   // Sync selected specialties from Redux to local profileData state
   useEffect(() => {
+    if (!isProfileInitialized.current && !specialtyEditedRef.current) return;
     if (Array.isArray(doctorSpecialtyList) && doctorSpecialtyList.length > 0) {
       setProfileData((prev) => {
         if (JSON.stringify(prev.speciality) === JSON.stringify(doctorSpecialtyList)) return prev;
+        hasUserEditedRef.current = true;
+        setIsProfileSaved(false);
         return { ...prev, speciality: doctorSpecialtyList };
       });
     }
   }, [doctorSpecialtyList]);
 
-  // Sync selected memberships from Redux to local profileData state
+  // Sync selected memberships from Redux to local profileData state (only after init from server)
   useEffect(() => {
-    if (Array.isArray(doctorMembershipList) && doctorMembershipList.length > 0) {
+    if (!isProfileInitialized.current && !membershipPickedRef.current) return;
+    if (Array.isArray(doctorMembershipList)) {
       setProfileData((prev) => {
-        if (JSON.stringify(prev.professionalMembership) === JSON.stringify(doctorMembershipList)) return prev;
+        if (JSON.stringify(prev.professionalMembership || []) === JSON.stringify(doctorMembershipList)) return prev;
+        hasEditedMembershipRef.current = true;
+        hasUserEditedRef.current = true;
+        setIsProfileSaved(false);
         return { ...prev, professionalMembership: doctorMembershipList };
       });
     }
-  }, [doctorMembershipList]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(doctorMembershipList || [])]);
 
   // Import necessary hooks and utilities
-  const { colorScheme, memberShip, headerColor } = useAppCommonDataProvider();
+  const { colorScheme, memberShip, setMembership, headerColor } = useAppCommonDataProvider();
   const effectiveHeaderColor = headerColor || getTimeBasedHeaderColor();
   const { t } = useLocalization();
   const dispatch = useDispatch();
 
-  // Sync memberShip from context to profileData
+  // Sync memberShip from context to profileData (only after init from server)
   useEffect(() => {
-    if (Array.isArray(memberShip) && memberShip.length > 0) {
+    if (!isProfileInitialized.current && !membershipPickedRef.current) return;
+    if (Array.isArray(memberShip)) {
       setProfileData((prev) => {
-        if (JSON.stringify(prev.professionalMembership) === JSON.stringify(memberShip)) return prev;
+        if (JSON.stringify(prev.professionalMembership || []) === JSON.stringify(memberShip)) return prev;
+        hasEditedMembershipRef.current = true;
+        hasUserEditedRef.current = true;
+        setIsProfileSaved(false);
         return { ...prev, professionalMembership: memberShip };
       });
     }
-  }, [memberShip]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(memberShip || [])]);
 
   // State variables
   const [isDegreeCleared, setIsDegreeCleared] = useState(false);
+  const streamTouchedRef = useRef(false);
+
+  // Stream can be set only once: lock it once a stream is saved on the server profile
+  // Stream is set only once: lock it as soon as the saved profile has a real stream,
+  // whether it comes from the saved stream id or from the saved degree / college.
+  const isStreamLocked = (() => {
+    const saved = unwrapProfile(ProfileState);
+    if (getStreamLookupList(StreamState).length === 0) {
+      // List not loaded yet: lock if the profile has any stream info, so it can't be changed meanwhile
+      return getProfileStreamCandidates(saved).length > 0;
+    }
+    return Boolean(pickProfileStream(saved, StreamState));
+  })();
+
+  // The stream currently on this screen as { id, name }, resolved against the stream list
+  const getCurrentStream = () => {
+    const onScreen = pickProfileStream({ streamDetails: profileData?.streamDetails || [] }, StreamState);
+    return onScreen || pickProfileStream(unwrapProfile(ProfileState), StreamState);
+  };
   const [dateVisible, setDateVisible] = useState(false);
   const [aboutModalVisible, setAboutModalVisible] = useState(false);
   const [tempAboutText, setTempAboutText] = useState("");
@@ -995,6 +1119,16 @@ const PersonalProfile = ({ navigation, route }) => {
   // Email OTP verification states
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const verifiedEmailRef = useRef("");
+  const [cachedVerifiedEmail, setCachedVerifiedEmail] = useState("");
+
+  // Remember a verified email on device so the green tick always shows for it
+  const persistVerifiedEmail = (email) => {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean) return;
+    verifiedEmailRef.current = clean;
+    setCachedVerifiedEmail(clean);
+    AppStorage.saveKey("VERIFIED_EMAIL", clean).catch?.(() => {});
+  };
   const [isEmailOtpModalVisible, setIsEmailOtpModalVisible] = useState(false);
   const [emailOtpDigits, setEmailOtpDigits] = useState(["", "", "", "", "", ""]);
   const [emailOtpTimer, setEmailOtpTimer] = useState(30);
@@ -1030,6 +1164,11 @@ const PersonalProfile = ({ navigation, route }) => {
         setEmailOtpDigits(["", "", "", "", "", ""]);
         setEmailOtpTimer(30);
         setIsEmailOtpModalVisible(true);
+      } else if (/already your email/i.test(String(res?.payload || ""))) {
+        // Server says this email is already the account's email -> treat as verified
+        persistVerifiedEmail(emailToVerify);
+        setIsEmailVerified(true);
+        dispatch(getAccountsSettingHit());
       }
     } catch (err) {
       setIsSendingEmailOtp(false);
@@ -1045,10 +1184,11 @@ const PersonalProfile = ({ navigation, route }) => {
       setEmailOtpLoading(false);
       if (verifyEmailOtpHit.fulfilled.match(res) || res?.meta?.requestStatus === "fulfilled") {
         if (profileData?.email) {
-          verifiedEmailRef.current = profileData.email.trim().toLowerCase();
+          persistVerifiedEmail(profileData.email);
         }
         setIsEmailVerified(true);
         setIsEmailOtpModalVisible(false);
+        dispatch(getProfileHit({ showGlobalLoader: false }));
       }
     } catch (err) {
       setEmailOtpLoading(false);
@@ -1111,13 +1251,10 @@ const PersonalProfile = ({ navigation, route }) => {
     about: "",
   });
   const [profileData, setProfileData] = useState(() => {
-    // Set default DOB to 25 years ago
-    const defaultDob = new Date();
-    defaultDob.setFullYear(defaultDob.getFullYear() - 25);
-
+    // D.O.B. starts empty: a prefilled date would count as entered data
     return {
       email: "",
-      dob: defaultDob,
+      dob: "",
       address: {
         state: "",
         city: "",
@@ -1142,7 +1279,111 @@ const PersonalProfile = ({ navigation, route }) => {
   const isFocus = useIsFocused();
   const animatedProgress = useRef(new Animated.Value(0)).current;
   const isProfileInitialized = useRef(false);
+  const hasUserEditedRef = useRef(false);
+  const hasEditedMembershipRef = useRef(false);
   const [isProfileSaved, setIsProfileSaved] = useState(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  // Track the keyboard so the Save bar can sit right above it
+  useEffect(() => {
+    const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvt, () => setIsKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvt, () => setIsKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+  const [isDeletingContact, setIsDeletingContact] = useState(false);
+
+  // "+91 98765 43210" -> "9876543210" ("" if not a 10-digit number)
+  const toTenDigit = (num) => {
+    let d = String(num ?? "").replace(/\D/g, "");
+    if (d.startsWith("91") && d.length === 12) d = d.substring(2);
+    return d.length === 10 ? d : "";
+  };
+
+  // Returns an error if the additional contact at `index` repeats the
+  // personal number or another additional contact (compared on 10 digits).
+  const DUPLICATE_PERSONAL_MSG = "This number is already your personal contact number";
+  const DUPLICATE_CONTACT_MSG = "This number is already added";
+  const getContactDuplicateError = (list, index, personalNumber) => {
+    const current = toTenDigit(list?.[index]);
+    if (!current) return "";
+    if (current === toTenDigit(personalNumber)) return DUPLICATE_PERSONAL_MSG;
+    const repeated = (list || []).some(
+      (v, i) => i < index && toTenDigit(v) === current
+    );
+    return repeated ? DUPLICATE_CONTACT_MSG : "";
+  };
+  const getAllContactDuplicateErrors = (list, personalNumber) =>
+    (list || []).map((_, i) => getContactDuplicateError(list, i, personalNumber));
+
+  const deleteAdditionalContact = (index) => {
+    if (isDeletingContact) return;
+    const current = Array.isArray(profileData?.clinicContactNumber)
+      ? profileData.clinicContactNumber
+      : [];
+    if (index < 0 || index >= current.length) return;
+
+    const removed = current[index];
+    const remaining = current.filter((_, i) => i !== index);
+    const nextList = remaining.length > 0 ? remaining : [""];
+
+    const applyLocal = () => {
+      setProfileData((prev) => ({ ...prev, clinicContactNumber: nextList }));
+      setValidationErrors((prev) => {
+        const errs = Array.isArray(prev?.clinicContactNumber) ? [...prev.clinicContactNumber] : null;
+        if (!errs) return prev;
+        errs.splice(index, 1);
+        return { ...prev, clinicContactNumber: errs };
+      });
+    };
+
+    // Empty / half-typed row was never saved on the server: just remove it.
+    if (!toTenDigit(removed)) {
+      applyLocal();
+      return;
+    }
+
+    Alert.alert(
+      t("translation.deleteContact") || "Delete contact",
+      `${t("translation.deleteContactConfirm") || "Remove this number?"}\n${removed}`,
+      [
+        { text: t("translation.cancel") || "Cancel", style: "cancel" },
+        {
+          text: t("translation.delete") || "Delete",
+          style: "destructive",
+          onPress: () => {
+            const personal = toTenDigit(profileData?.personalContactNumber);
+            const registered = toTenDigit(unwrapProfile(ProfileState)?.mobile);
+            const values = [
+              ...(personal ? [personal] : []),
+              ...remaining.map(toTenDigit).filter((n) => n && n !== personal),
+            ];
+            // The account's own registered mobile can't be an alternate number
+            const uniqueValues = [...new Set(values)].filter((n) => n !== registered);
+
+            setIsDeletingContact(true);
+            dispatch(updateContactHit({ type: "altMobile", values: uniqueValues }))
+              .unwrap()
+              .then(() => {
+                applyLocal();
+                dispatch(updateProfileDraft({ clinicContactNumber: nextList.filter(Boolean) }));
+                dispatch(getProfileHit({ showGlobalLoader: false }));
+                dispatch(getDisplayProfileHit());
+                dispatch(ProfilePercentage());
+              })
+              .catch((err) => {
+                console.log("Delete contact failed:", err);
+              })
+              .finally(() => setIsDeletingContact(false));
+          },
+        },
+      ]
+    );
+  };
   const [showPersonalLandline, setShowPersonalLandline] = useState(false);
   const [personalStdCode, setPersonalStdCode] = useState("");
   const [personalLandline, setPersonalLandline] = useState("");
@@ -1171,63 +1412,60 @@ const PersonalProfile = ({ navigation, route }) => {
 
   // Profile completeness percentage calculation
   const getHeaderPercentage = () => {
-    const hasFirstName = Boolean((profileData?.firstName || profileDraft?.firstName) && String(profileData?.firstName || profileDraft?.firstName).trim().length > 0);
-    const hasLastName = Boolean((profileData?.lastName || profileDraft?.lastName) && String(profileData?.lastName || profileDraft?.lastName).trim().length > 0);
-    const hasEmail = Boolean((profileData?.email || profileDraft?.email) && String(profileData?.email || profileDraft?.email).trim().length > 0);
-    const hasDob = Boolean((profileData?.dob || profileDraft?.dob) && moment(profileData?.dob || profileDraft?.dob).isValid());
-    const hasAbout = Boolean((profileData?.about || profileDraft?.about) && String(profileData?.about || profileDraft?.about).trim().length > 0);
-    const hasExperience = Boolean((profileData?.experience || profileDraft?.experience) && String(profileData?.experience || profileDraft?.experience).trim().length > 0);
-    const hasGender = Boolean((profileData?.gender || profileDraft?.gender) && String(profileData?.gender || profileDraft?.gender).trim().length > 0);
-    const hasStream = Boolean(
-      (profileData?.streamDetails && (Array.isArray(profileData.streamDetails) ? profileData.streamDetails.length > 0 : String(profileData.streamDetails).trim().length > 0)) ||
-      (profileDraft?.streamDetails && (Array.isArray(profileDraft.streamDetails) ? profileDraft.streamDetails.length > 0 : String(profileDraft.streamDetails).trim().length > 0))
-    );
-    const hasSpeciality = Boolean(
-      (profileData?.speciality && (Array.isArray(profileData.speciality) ? profileData.speciality.length > 0 : String(profileData.speciality).trim().length > 0)) ||
-      (profileDraft?.speciality && (Array.isArray(profileDraft.speciality) ? profileDraft.speciality.length > 0 : String(profileDraft.speciality).trim().length > 0)) ||
-      (Array.isArray(doctorSpecialtyList) && doctorSpecialtyList.length > 0)
-    );
-    const hasAddress = Boolean(
-      profileData?.address?.state ||
-      profileData?.address?.city ||
-      profileData?.address?.homeAddress ||
-      profileData?.address?.address ||
-      profileDraft?.address?.state
-    );
-    const hasPersonalContact = Boolean((profileData?.personalContactNumber || profileDraft?.personalContactNumber) && String(profileData?.personalContactNumber || profileDraft?.personalContactNumber).trim().length > 0);
-    const hasDegree = Boolean(
-      (Array.isArray(doctorEducationList) && doctorEducationList.length > 0) ||
-      route?.params?.selectedDegree ||
-      (!isDegreeCleared && ProfileState?.degreeDetails?.[0]?.name) ||
-      (!isDegreeCleared && Array.isArray(ProfileState?.degreeDetails) && ProfileState.degreeDetails.length > 0)
-    );
-    const hasMembership = Boolean(
-      (Array.isArray(profileData?.professionalMembership) && profileData.professionalMembership.length > 0) ||
-      (Array.isArray(doctorMembershipList) && doctorMembershipList.length > 0) ||
-      (Array.isArray(memberShip) && memberShip.length > 0) ||
-      ProfileState?.specialityDetails?.[0]?.name ||
-      ProfileState?.professionalMembershipDetails?.[0]?.name
-    );
+    // Server value (GET /doctor/profile-completion-percentage) is the single source of truth,
+    // so this header always matches the Profile tab.
+    const rawServerPct =
+      serverPercentageData?.profilePercentage ?? serverPercentageData?.data?.profilePercentage;
+    const serverPct =
+      rawServerPct !== undefined && rawServerPct !== null && String(rawServerPct).trim() !== ""
+        ? Number(rawServerPct)
+        : NaN;
+    if (Number.isFinite(serverPct)) {
+      return Math.max(0, Math.min(100, serverPct)) / 100;
+    }
+    try {
+      const currentProfileObj = unwrapProfile(ProfileState);
+      const hasDegree = Boolean(
+        (Array.isArray(doctorEducationList) && doctorEducationList.length > 0) ||
+        route?.params?.selectedDegree ||
+        (!isDegreeCleared && currentProfileObj?.degreeDetails?.[0]?.name) ||
+        (!isDegreeCleared && Array.isArray(currentProfileObj?.degreeDetails) && currentProfileObj.degreeDetails.length > 0)
+      );
+      const hasMembership = Boolean(
+        (Array.isArray(profileData?.professionalMembership) && profileData.professionalMembership.length > 0) ||
+        (Array.isArray(doctorMembershipList) && doctorMembershipList.length > 0) ||
+        (Array.isArray(memberShip) && memberShip.length > 0) ||
+        currentProfileObj?.professionalMembershipDetails?.[0]?.name
+      );
 
-    const fieldsToTrack = [
-      hasFirstName,
-      hasLastName,
-      hasEmail,
-      hasDob,
-      hasAbout,
-      hasExperience,
-      hasGender,
-      hasStream,
-      hasSpeciality,
-      hasAddress,
-      hasPersonalContact,
-      hasDegree,
-      hasMembership,
-    ];
+      const merged = { ...(profileDraft || {}), ...(profileData || {}) };
+      // fall back to draft values where local state is still empty
+      Object.keys(profileDraft || {}).forEach((k) => {
+        const v = merged[k];
+        if (v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && v.length === 0)) {
+          merged[k] = profileDraft[k];
+        }
+      });
 
-    const filledCount = fieldsToTrack.filter(Boolean).length;
-    return filledCount / fieldsToTrack.length;
+      const percent = calculatePersonalProfilePercentage(merged, {
+        specialtyList: doctorSpecialtyList,
+        educationList: doctorEducationList,
+        hasDegree,
+        hasMembership,
+      });
+      return percent / 100;
+    } catch (e) {
+      console.log("Profile percentage error:", e);
+      return 0;
+    }
   };
+
+  // Fetch the server completion % whenever the screen is shown
+  useEffect(() => {
+    if (isFocus) {
+      dispatch(ProfilePercentage({ showGlobalLoader: false }));
+    }
+  }, [isFocus, dispatch]);
 
   // Animate progress bar when percentage changes
   useEffect(() => {
@@ -1237,7 +1475,7 @@ const PersonalProfile = ({ navigation, route }) => {
       duration: 500,
       useNativeDriver: false,
     }).start();
-  }, [profileData, route?.params?.progressValue, animatedProgress]);
+  }, [profileData, serverPercentageData, route?.params?.progressValue, animatedProgress]);
 
   useEffect(() => {
     const initializeProfile = async () => {
@@ -1253,7 +1491,7 @@ const PersonalProfile = ({ navigation, route }) => {
 
           if (hasProfile) {
             currentProfile = Array.isArray(ProfileState) ? ProfileState[0] : ProfileState;
-            mobile = currentProfile?.mobile || currentProfile?.user?.mobile || currentProfile?.personalContactNumber || "";
+            mobile = String(currentProfile?.mobile || currentProfile?.user?.mobile || currentProfile?.personalContactNumber || "");
           }
 
           // Fallback to AppStorage if mobile is empty
@@ -1261,7 +1499,7 @@ const PersonalProfile = ({ navigation, route }) => {
             try {
               const info = await AppStorage.getInfo();
               const profile = info ? (typeof info === 'string' ? JSON.parse(info) : info) : null;
-              mobile = profile?.mobile || profile?.phone || profile?.user?.mobile || profile?.user?.phone || "";
+              mobile = String(profile?.mobile || profile?.phone || profile?.user?.mobile || profile?.user?.phone || "");
             } catch (e) {
               console.log("Error reading AppStorage info for mobile:", e);
             }
@@ -1281,22 +1519,42 @@ const PersonalProfile = ({ navigation, route }) => {
               ? currentProfile.altMobile
               : [];
 
-          const cleanMobileStr = mobile.replace(/\D/g, "");
+          // compare on the last 10 digits so "+91 98..." and "98..." match
+          const last10 = (v) => String(v ?? "").replace(/\D/g, "").slice(-10);
+          const cleanMobileStr = last10(mobile);
+          const seenAlt = new Set();
           const filteredAltMobiles = altMobileRaw.filter(num => {
-            const numStr = String(num).replace(/\D/g, "");
-            return numStr && numStr !== cleanMobileStr;
+            const numStr = last10(num);
+            if (!numStr || numStr === cleanMobileStr || seenAlt.has(numStr)) return false;
+            seenAlt.add(numStr);
+            return true;
           });
 
-          let clinicContacts = filteredAltMobiles.map((num) =>
+          // altMobile on the server also holds the personal number; show only the extra ones
+          const clinicContacts = filteredAltMobiles.map((num) =>
             String(num).startsWith("+91") ? String(num) : `+91 ${num}`
           );
-          if (clinicContacts.length === 0 && altMobileRaw.length > 0) {
-            clinicContacts = altMobileRaw.map((num) => String(num).startsWith("+91") ? String(num) : `+91 ${num}`);
-          }
 
-          // Safe access to nested address
-          const address = currentProfile?.address || {};
-          const coordinates = address?.coordinates || {};
+          // Most doctor fields (address, experience, education, altMobile...) live under doctorProfile
+          const doctorProfile = currentProfile?.doctorProfile || {};
+
+          // Safe access to nested address (prefer doctorProfile.address when currentProfile.address is empty default object)
+          const address =
+            (hasAddressContent(doctorProfile?.address) ? doctorProfile.address : null) ||
+            (hasAddressContent(currentProfile?.address) ? currentProfile.address : null) ||
+            (doctorProfile?.address && typeof doctorProfile.address === "object" ? doctorProfile.address : null) ||
+            (currentProfile?.address && typeof currentProfile.address === "object" ? currentProfile.address : null) ||
+            {};
+          const rawCoords = address?.coordinates;
+          let coordLat = "";
+          let coordLng = "";
+          if (Array.isArray(rawCoords)) {
+            coordLng = rawCoords[0] !== undefined && rawCoords[0] !== null && Number(rawCoords[0]) !== 0 ? String(rawCoords[0]) : "";
+            coordLat = rawCoords[1] !== undefined && rawCoords[1] !== null && Number(rawCoords[1]) !== 0 ? String(rawCoords[1]) : "";
+          } else if (rawCoords && typeof rawCoords === "object") {
+            coordLat = rawCoords.latitude !== undefined && rawCoords.latitude !== null && String(rawCoords.latitude).trim() !== "" ? String(rawCoords.latitude) : "";
+            coordLng = rawCoords.longitude !== undefined && rawCoords.longitude !== null && String(rawCoords.longitude).trim() !== "" ? String(rawCoords.longitude) : "";
+          }
 
           // Comprehensive extraction for firstName and lastName
           let extractedFirstName = "";
@@ -1333,8 +1591,12 @@ const PersonalProfile = ({ navigation, route }) => {
           }
 
           // Extraction for Stream
+          // doctorProfile.streamName is the server-resolved name of doctorProfile.stream.
+          // It is absent when the stored stream id is unknown, so the field stays empty.
           let streamNames = [];
-          if (Array.isArray(currentProfile?.streamDetails) && currentProfile.streamDetails.length > 0) {
+          if (doctorProfile?.streamName) {
+            streamNames = [doctorProfile.streamName];
+          } else if (Array.isArray(currentProfile?.streamDetails) && currentProfile.streamDetails.length > 0) {
             streamNames = currentProfile.streamDetails
               .map((item) => resolveStreamName(item, StreamState, currentProfile))
               .filter(Boolean);
@@ -1361,65 +1623,173 @@ const PersonalProfile = ({ navigation, route }) => {
           }
 
           // Extraction for Education / Degree Details
-          const rawDegreeDetails =
-            currentProfile?.degreeDetails ||
-            currentProfile?.doctorProfile?.degreeDetails ||
-            currentProfile?.educationDetails ||
-            currentProfile?.education;
+          // API shape: doctorProfile.education = [{ degree: <id>, college: <id>, yearOfPassing }]
+          // with names in top-level degreeDetails / collegeDetails.
+          const degreeDetailsList = Array.isArray(currentProfile?.degreeDetails)
+            ? currentProfile.degreeDetails
+            : Array.isArray(doctorProfile?.degreeDetails) ? doctorProfile.degreeDetails : [];
+          const collegeDetailsList = Array.isArray(currentProfile?.collegeDetails)
+            ? currentProfile.collegeDetails
+            : Array.isArray(doctorProfile?.collegeDetails) ? doctorProfile.collegeDetails : [];
+          const educationList = Array.isArray(doctorProfile?.education)
+            ? doctorProfile.education
+            : Array.isArray(currentProfile?.education) ? currentProfile.education : [];
+          const findById = (list, id) =>
+            id ? list.find((x) => String(x?.id || x?._id || "") === String(id)) : undefined;
+
+          // get-profile's educationDetails carries every entry with degree / college names and
+          // the year; degreeDetails only holds the first degree, so it is the fallback.
+          const educationDetailsList = Array.isArray(currentProfile?.educationDetails)
+            ? currentProfile.educationDetails
+            : Array.isArray(doctorProfile?.educationDetails) ? doctorProfile.educationDetails : [];
+
+          let rawDegreeDetails = [];
+          if (educationDetailsList.length > 0) {
+            rawDegreeDetails = educationDetailsList.map((item) => ({
+              degree: item?.degree?.name || "",
+              degreeId: item?.degree?.id || item?.degree?._id || "",
+              collegeName: item?.college?.name || "",
+              collegeId: item?.college?.id || item?.college?._id || "",
+              year: item?.yearOfPassing ?? item?.year ?? "",
+            }));
+          } else if (educationList.length > 0) {
+            rawDegreeDetails = educationList.map((edu, i) => {
+              // Only fall back to the profile-level degree / college when the entry has none,
+              // otherwise an unresolved id would show (and save) another entry's degree.
+              const degreeObj = edu?.degree
+                ? findById(degreeDetailsList, edu.degree)
+                : findById(degreeDetailsList, doctorProfile?.degree) || degreeDetailsList[i];
+              const collegeObj = edu?.college
+                ? findById(collegeDetailsList, edu.college)
+                : findById(collegeDetailsList, doctorProfile?.college) || collegeDetailsList[i];
+              return {
+                id: degreeObj?.id || (typeof edu?.degree === "string" ? edu.degree : ""),
+                name: degreeObj?.name || "",
+                collegeId: collegeObj?.id || (typeof edu?.college === "string" ? edu.college : ""),
+                collegeName: collegeObj?.name || "",
+                year: edu?.yearOfPassing || edu?.year || edu?.passingYear || "",
+              };
+            });
+          } else if (degreeDetailsList.length > 0) {
+            rawDegreeDetails = degreeDetailsList.map((d, i) => ({
+              ...d,
+              collegeName: d?.collegeName || collegeDetailsList[i]?.name || "",
+            }));
+          }
 
           if (Array.isArray(rawDegreeDetails) && rawDegreeDetails.length > 0) {
             const fetchedEduList = rawDegreeDetails.map((item) => {
               const degreeName =
                 item?.degree?.name || item?.name || item?.degreeName || (typeof item?.degree === 'string' ? item.degree : "") || "";
               const collegeName =
-                item?.college?.name || item?.collegeName || item?.college || item?.university || "";
+                item?.college?.name || item?.collegeName || (typeof item?.college === "string" ? item.college : "") || item?.university || "";
               const passingYear =
-                item?.year || item?.passingYear || item?.completionYear || "";
-              const degreeId = item?.degree?.id || item?.degree?._id || item?.id || item?._id || "";
+                item?.year || item?.yearOfPassing || item?.passingYear || item?.completionYear || "";
+              const degreeId = item?.degreeId || item?.degree?.id || item?.degree?._id || item?.id || item?._id || "";
+              const collegeId = item?.collegeId || item?.college?.id || item?.college?._id || "";
               return {
                 degree: degreeName,
                 name: collegeName,
                 year: passingYear,
                 degreeId: degreeId,
+                collegeId: collegeId,
               };
-            }).filter((edu) => edu.degree || edu.name);
+              // Keep entries even when names are missing (get-profile only names the
+              // profile-level degree / college): dropping them here would delete them
+              // from the server on the next save. Names are filled in below.
+            }).filter((edu) => edu.degree || edu.name || edu.degreeId || edu.collegeId);
 
-            if (fetchedEduList.length > 0) {
+            // Don't replace degrees the user picked but hasn't saved yet
+            if (fetchedEduList.length > 0 && !educationPickedRef.current) {
               dispatch(addEducation(fetchedEduList));
             }
           }
 
-          // Extraction for Experience
-          const rawExp =
-            currentProfile?.experience ??
-            currentProfile?.doctorProfile?.experience ??
-            currentProfile?.yearsOfExperience;
-          const extractedExperience =
-            rawExp !== undefined && rawExp !== null ? String(rawExp) : "";
+          // Extraction for Experience (doctorProfile.yearsOfExperience is the canonical server field)
+          const expCandidates = [
+            doctorProfile?.yearsOfExperience,
+            currentProfile?.yearsOfExperience,
+            doctorProfile?.experience,
+            currentProfile?.experience,
+          ];
+          const rawExp = expCandidates.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
+          const extractedExperience = rawExp !== undefined ? String(rawExp) : "";
 
           // Extraction for Professional Membership
           let extractedMembership = [];
+          const membershipDetailsArr =
+            (Array.isArray(currentProfile?.professionalMembershipDetails) && currentProfile.professionalMembershipDetails.length > 0 && currentProfile.professionalMembershipDetails) ||
+            (Array.isArray(currentProfile?.membershipDetails) && currentProfile.membershipDetails.length > 0 && currentProfile.membershipDetails) ||
+            (Array.isArray(doctorProfile?.membershipDetails) && doctorProfile.membershipDetails.length > 0 && doctorProfile.membershipDetails) ||
+            null;
           const rawMembership =
-            currentProfile?.professionalMembershipDetails ||
-            currentProfile?.membershipDetails ||
+            membershipDetailsArr ||
+            (Array.isArray(doctorProfile?.professionalMembership) && doctorProfile.professionalMembership.length > 0 && doctorProfile.professionalMembership) ||
             currentProfile?.professionalMembership ||
             currentProfile?.memberships ||
-            currentProfile?.doctorProfile?.professionalMembership ||
-            currentProfile?.doctorProfile?.membershipDetails;
+            [];
 
+          const membershipLookupList = [
+            membershipLookupState,
+            membershipLookupState?.data,
+            membershipLookupState?.data?.dropdownData,
+            membershipLookupState?.dropdownData,
+            membershipLookupState?.data?.data,
+          ].find((c) => Array.isArray(c) && c.length > 0) || [];
+
+          // Keep {id, name} so Save can send the ids back without guessing
           if (Array.isArray(rawMembership) && rawMembership.length > 0) {
             extractedMembership = rawMembership
-              .map((m) => (typeof m === "object" ? m?.name || m?.title || m?.label || m?.value || "" : String(m)))
+              .map((m) => {
+                if (m && typeof m === "object") {
+                  const name = m?.name || m?.title || m?.label || m?.value || m?.dropdownValue || "";
+                  const id = m?.id || m?._id || "";
+                  return name ? { id: String(id), name: String(name) } : (id ? { id: String(id), name: String(id) } : null);
+                }
+                if (m) {
+                  const str = String(m).trim();
+                  const found = membershipLookupList.find(
+                    (lk) => lk && typeof lk === "object" && (String(lk.id || lk._id || "") === str || String(lk.name || lk.label || lk.dropdownValue || "").trim().toLowerCase() === str.toLowerCase())
+                  );
+                  if (found) {
+                    const resolvedName = found.name || found.label || found.value || found.dropdownValue || found.title || str;
+                    const resolvedId = found.id || found._id || "";
+                    return { id: String(resolvedId), name: String(resolvedName) };
+                  }
+                  return str;
+                }
+                return null;
+              })
               .filter(Boolean);
           } else if (typeof rawMembership === "string" && rawMembership.trim()) {
             extractedMembership = [rawMembership.trim()];
           }
 
-          if (extractedMembership.length > 0) {
+          // Server is the source of truth: replace (also with []) any stale redux/context list,
+          // unless the user picked memberships on the Membership screen that aren't saved yet.
+          let hasUnsavedPicks = false;
+          if (membershipPickedRef.current && Array.isArray(latestMembershipListRef.current)) {
+            if (JSON.stringify(extractedMembership) !== JSON.stringify(latestMembershipListRef.current)) {
+              hasUnsavedPicks = true;
+              hasEditedMembershipRef.current = true;
+            }
+            extractedMembership = latestMembershipListRef.current;
+          } else {
+            hasEditedMembershipRef.current = false;
             dispatch(addMembership(extractedMembership));
             if (setMembership && typeof setMembership === 'function') {
-              setMembership(extractedMembership);
+              setMembership((prev) =>
+                JSON.stringify(prev || []) === JSON.stringify(extractedMembership) ? prev : extractedMembership
+              );
             }
+          }
+
+          const usePickedSpeciality =
+            specialtyEditedRef.current &&
+            Array.isArray(latestSpecialtyListRef.current) &&
+            latestSpecialtyListRef.current.length > 0;
+          if (usePickedSpeciality && JSON.stringify(latestSpecialtyListRef.current) !== JSON.stringify(extractedSpeciality)) {
+            hasUnsavedPicks = true;
           }
 
           // Safely map profile data
@@ -1434,18 +1804,18 @@ const PersonalProfile = ({ navigation, route }) => {
             clinicContactNumber: clinicContacts,
             email: currentProfile?.user?.email || currentProfile?.email || currentProfile?.doctorProfile?.email || "",
             address: {
-              address: address?.address || address?.homeAddress || (typeof currentProfile?.address === "string" ? currentProfile.address : "") || "",
+              address: address?.homeAddress || address?.address || (typeof currentProfile?.address === "string" ? currentProfile.address : "") || "",
               homeAddress: address?.homeAddress || address?.address || (typeof currentProfile?.address === "string" ? currentProfile.address : "") || "",
               city: address?.city || currentProfile?.city || "",
               state: address?.state || currentProfile?.state || "",
               pincode: address?.pincode || address?.zipCode || currentProfile?.pincode || "",
-              coordinates: [
-                coordinates?.longitude || coordinates?.[0] || 0,
-                coordinates?.latitude || coordinates?.[1] || 0,
-              ],
+              coordinates: {
+                latitude: coordLat,
+                longitude: coordLng,
+              },
             },
             streamDetails: streamNames,
-            speciality: extractedSpeciality,
+            speciality: usePickedSpeciality ? latestSpecialtyListRef.current : extractedSpeciality,
             professionalMembership: extractedMembership,
           };
 
@@ -1453,75 +1823,50 @@ const PersonalProfile = ({ navigation, route }) => {
             "Updated profile data:",
             JSON.stringify(updatedProfileData, null, 2)
           );
-          setProfileData((prev) => ({
+          setProfileData({
             ...updatedProfileData,
-            firstName: updatedProfileData.firstName || profileDraft?.firstName || prev?.firstName,
-            lastName: updatedProfileData.lastName || profileDraft?.lastName || prev?.lastName,
-            email: updatedProfileData.email || profileDraft?.email || prev?.email,
-            personalContactNumber: updatedProfileData.personalContactNumber || profileDraft?.personalContactNumber || prev?.personalContactNumber,
-            clinicContactNumber: (Array.isArray(updatedProfileData?.clinicContactNumber) && updatedProfileData.clinicContactNumber.length > 0)
+            clinicContactNumber: Array.isArray(updatedProfileData?.clinicContactNumber)
               ? updatedProfileData.clinicContactNumber
-              : (Array.isArray(profileDraft?.clinicContactNumber) && profileDraft.clinicContactNumber.length > 0)
-                ? profileDraft.clinicContactNumber
-                : (prev?.clinicContactNumber || []),
-            dob: updatedProfileData.dob || profileDraft?.dob || prev?.dob,
-            about: updatedProfileData.about || profileDraft?.about || prev?.about,
-            experience: updatedProfileData.experience || profileDraft?.experience || prev?.experience,
-            gender: updatedProfileData.gender || profileDraft?.gender || prev?.gender,
-            streamDetails: (Array.isArray(updatedProfileData?.streamDetails) && updatedProfileData.streamDetails.length > 0)
+              : [],
+            streamDetails: Array.isArray(updatedProfileData?.streamDetails)
               ? updatedProfileData.streamDetails
-              : (Array.isArray(profileDraft?.streamDetails) && profileDraft.streamDetails.length > 0)
-                ? profileDraft.streamDetails
-                : (prev?.streamDetails || []),
-            speciality: (Array.isArray(updatedProfileData?.speciality) && updatedProfileData.speciality.length > 0)
+              : [],
+            speciality: Array.isArray(updatedProfileData?.speciality)
               ? updatedProfileData.speciality
-              : (Array.isArray(profileDraft?.speciality) && profileDraft.speciality.length > 0)
-                ? profileDraft.speciality
-                : (prev?.speciality || []),
-            professionalMembership: (Array.isArray(updatedProfileData?.professionalMembership) && updatedProfileData.professionalMembership.length > 0)
-              ? updatedProfileData.professionalMembership
-              : (Array.isArray(profileDraft?.professionalMembership) && profileDraft.professionalMembership.length > 0)
-                ? profileDraft.professionalMembership
-                : (Array.isArray(doctorMembershipList) && doctorMembershipList.length > 0)
-                  ? doctorMembershipList
-                  : (prev?.professionalMembership || []),
-            address: {
-              ...updatedProfileData.address,
-              homeAddress: updatedProfileData.address?.homeAddress || profileDraft?.address?.homeAddress || prev?.address?.homeAddress,
-              city: updatedProfileData.address?.city || profileDraft?.address?.city || prev?.address?.city,
-              state: updatedProfileData.address?.state || profileDraft?.address?.state || prev?.address?.state,
-              pincode: updatedProfileData.address?.pincode || profileDraft?.address?.pincode || prev?.address?.pincode,
-            },
-          }));
-          setIsProfileSaved(true);
+              : [],
+            professionalMembership: updatedProfileData.professionalMembership || [],
+            address: { ...updatedProfileData.address },
+          });
+
+          // The address screen hands values back through AppStorage; seed it with the
+          // server address so a stale copy from an older session can't overwrite it on focus.
+          try {
+            await AppStorage.setAddress(JSON.stringify({
+              homeAddress: updatedProfileData.address?.homeAddress || "",
+              address: updatedProfileData.address?.homeAddress || "",
+              city: updatedProfileData.address?.city || "",
+              state: updatedProfileData.address?.state || "",
+              pincode: updatedProfileData.address?.pincode || "",
+              latitude: coordLat || null,
+              longitude: coordLng || null,
+            }));
+          } catch (e) {
+            console.log("Could not sync address to storage:", e);
+          }
+          // Picks not saved yet keep the Save button visible
+          setIsProfileSaved(!hasUnsavedPicks);
+          hasUserEditedRef.current = hasUnsavedPicks;
           isProfileInitialized.current = true;
 
-          const isBackendVerified = Boolean(
-            currentProfile?.isEmailVerified ??
-            currentProfile?.user?.isEmailVerified ??
-            currentProfile?.doctorProfile?.isEmailVerified ??
-            currentProfile?.isVerified ??
-            currentProfile?.user?.isVerified ??
-            currentProfile?.doctorProfile?.isVerified ??
-            currentProfile?.emailVerified ??
-            currentProfile?.user?.emailVerified ??
-            currentProfile?.doctorProfile?.emailVerified ??
-            currentProfile?.isEmailVerify ??
-            currentProfile?.user?.isEmailVerify ??
-            currentProfile?.is_email_verified ??
-            currentProfile?.user?.is_email_verified ??
-            false
-          );
-
-          const currentEmailClean = (profileData?.email || updatedProfileData?.email || "").trim().toLowerCase();
-          const isVerifiedForThisEmail = isBackendVerified || (verifiedEmailRef.current && currentEmailClean === verifiedEmailRef.current);
-
-          if (isVerifiedForThisEmail) {
-            if (currentEmailClean) {
-              verifiedEmailRef.current = currentEmailClean;
-            }
-            setIsEmailVerified(true);
+          const isBackendVerified = isServerEmailVerified(currentProfile, updatedProfileData?.email, AccountsSetting);
+          const currentEmailClean = (updatedProfileData?.email || "").trim().toLowerCase();
+          if (isBackendVerified && currentEmailClean) {
+            verifiedEmailRef.current = currentEmailClean;
           }
+          const isVerifiedForThisEmail =
+            isBackendVerified ||
+            (Boolean(verifiedEmailRef.current) && currentEmailClean === verifiedEmailRef.current);
+          setIsEmailVerified(Boolean(isVerifiedForThisEmail));
         } catch (error) {
           console.error("Error processing ProfileState:", error);
         }
@@ -1531,41 +1876,124 @@ const PersonalProfile = ({ navigation, route }) => {
     initializeProfile();
   }, [ProfileState, ProfileLoading, StreamState]);
 
+  // Fill in degree / college names that get-profile doesn't send
+  const resolvingEduRef = useRef(false);
+  useEffect(() => {
+    const list = Array.isArray(doctorEducationList) ? doctorEducationList : [];
+    const missing = list.some((e) => (e?.degreeId && !e?.degree) || (e?.collegeId && !e?.name));
+    if (!missing || resolvingEduRef.current) return;
+    const allStreams = getStreamLookupList(StreamState).map((s) => s?.id || s?._id).filter(Boolean);
+    if (allStreams.length === 0) return; // wait for the stream list
+    resolvingEduRef.current = true;
+    const preferred = [getCurrentStream()?.id].filter(Boolean);
+    resolveEducationNames(list, preferred, allStreams)
+      .then((updated) => {
+        if (updated) dispatch(addEducation(updated));
+      })
+      .finally(() => {
+        resolvingEduRef.current = false;
+      });
+  }, [doctorEducationList, StreamState]);
+
+  // get-profile can send fewer education entries than the doctor card (the Education
+  // screen falls back to the card). If the card has more, fill the list from it so the
+  // Degree field, the Education screen and the save payload all use every entry.
+  const doctorCardData = useSelector((state) => state?.doctor?.card?.data);
+  const cardRefreshPendingRef = useRef(false);
+  const refreshDoctorCard = useCallback(() => {
+    cardRefreshPendingRef.current = true;
+    Promise.resolve(dispatch(getDoctorsCardHit())).finally(() => {
+      cardRefreshPendingRef.current = false;
+    });
+  }, [dispatch]);
+  useEffect(() => {
+    refreshDoctorCard();
+  }, [refreshDoctorCard]);
+  useEffect(() => {
+    if (educationPickedRef.current || cardRefreshPendingRef.current) return;
+    const card = Array.isArray(doctorCardData) ? doctorCardData[0] : doctorCardData;
+    const cardEdu = Array.isArray(card?.educationDetails) ? card.educationDetails : [];
+    const reduxList = Array.isArray(doctorEducationList) ? doctorEducationList : [];
+    console.log("📚 Degree sources -> redux:", reduxList.length, "card:", cardEdu.length);
+    if (cardEdu.length <= reduxList.length) return;
+    const mapped = cardEdu
+      .map((item) => ({
+        degree: item?.degree?.name || item?.degreeName || (typeof item?.degree === "string" && !/^[a-f0-9]{24}$/i.test(item.degree) ? item.degree : ""),
+        degreeId: item?.degree?.id || item?.degree?._id || item?.degreeId || (typeof item?.degree === "string" && /^[a-f0-9]{24}$/i.test(item.degree) ? item.degree : ""),
+        name: item?.college?.name || item?.collegeName || (typeof item?.college === "string" && !/^[a-f0-9]{24}$/i.test(item.college) ? item.college : ""),
+        collegeId: item?.college?.id || item?.college?._id || item?.collegeId || (typeof item?.college === "string" && /^[a-f0-9]{24}$/i.test(item.college) ? item.college : ""),
+        year: item?.yearOfPassing ?? item?.year ?? item?.passingYear ?? "",
+      }))
+      .filter((e) => e.degree || e.name || e.degreeId || e.collegeId);
+    if (mapped.length > reduxList.length) dispatch(addEducation(mapped));
+  }, [doctorCardData, doctorEducationList]);
+
+  // Coming back from the Education screen after adding / editing: save right away
+  const lastAutoSaveRef = useRef(null);
+  useEffect(() => {
+    const token = route?.params?.educationChangedAt;
+    if (!token || token === lastAutoSaveRef.current) return;
+    lastAutoSaveRef.current = token;
+    hasUserEditedRef.current = true;
+    setIsProfileSaved(false);
+    handleProfile();
+  }, [route?.params?.educationChangedAt]);
+
+  // Once the stream list is loaded, replace a missing / stale stream id with the
+  // real stream (from the saved degree / college) unless the user picked one.
+  useEffect(() => {
+    if (streamTouchedRef.current) return;
+    if (getStreamLookupList(StreamState).length === 0 || !ProfileState) return;
+    const current = profileData?.streamDetails?.[0];
+    const currentKey = current && typeof current === "object" ? current?.id || current?._id || current?.name : current;
+    if (currentKey && isKnownStream(currentKey, StreamState)) return;
+    const picked = pickProfileStream(unwrapProfile(ProfileState), StreamState);
+    if (!picked) return;
+    setProfileData((prev) => ({ ...prev, streamDetails: [picked.name] }));
+    dispatch(updateProfileDraft({ streamId: picked.id, selectedStream: picked.name, stream: picked.name }));
+  }, [StreamState, ProfileState, profileData?.streamDetails?.[0]]);
+
+  // Email verified status lives in /doctor/accounts-setting (same source as Settings > Account)
+  useEffect(() => {
+    dispatch(getAccountsSettingHit());
+    (async () => {
+      try {
+        const cached = await AppStorage.getObject("ACCOUNTS_SETTING_CACHE");
+        const savedVerifiedEmail = await AppStorage.getKey("VERIFIED_EMAIL");
+        const cachedEmail = cached?.verified?.email === true ? cached?.email : null;
+        const verified = String(cachedEmail || savedVerifiedEmail || "").trim().toLowerCase();
+        if (verified) {
+          if (!verifiedEmailRef.current) verifiedEmailRef.current = verified;
+          setCachedVerifiedEmail(verified);
+        }
+      } catch (e) {
+        console.log("Could not read cached email verification:", e);
+      }
+    })();
+  }, []);
+
   // Sync email verification status from backend ProfileState whenever it updates (e.g. after Save / getProfileHit)
   useEffect(() => {
     if (ProfileState) {
       const currentProfile = Array.isArray(ProfileState) ? ProfileState[0] : ProfileState;
-      const isBackendVerified = Boolean(
-        currentProfile?.isEmailVerified ??
-        currentProfile?.user?.isEmailVerified ??
-        currentProfile?.doctorProfile?.isEmailVerified ??
-        currentProfile?.isVerified ??
-        currentProfile?.user?.isVerified ??
-        currentProfile?.doctorProfile?.isVerified ??
-        currentProfile?.emailVerified ??
-        currentProfile?.user?.emailVerified ??
-        currentProfile?.doctorProfile?.emailVerified ??
-        currentProfile?.isEmailVerify ??
-        currentProfile?.user?.isEmailVerify ??
-        currentProfile?.is_email_verified ??
-        currentProfile?.user?.is_email_verified ??
-        false
-      );
-
+      const isBackendVerified = isServerEmailVerified(currentProfile, profileData?.email, AccountsSetting);
       const currentEmailClean = (profileData?.email || "").trim().toLowerCase();
-      const isVerifiedForThisEmail = isBackendVerified || (verifiedEmailRef.current && currentEmailClean === verifiedEmailRef.current);
-
-      if (isVerifiedForThisEmail) {
-        if (currentEmailClean) {
-          verifiedEmailRef.current = currentEmailClean;
-        }
-        setIsEmailVerified(true);
+      if (isBackendVerified && currentEmailClean) {
+        if (currentEmailClean !== cachedVerifiedEmail) persistVerifiedEmail(currentEmailClean);
+        verifiedEmailRef.current = currentEmailClean;
+      } else if (cachedVerifiedEmail && currentEmailClean === cachedVerifiedEmail) {
+        verifiedEmailRef.current = cachedVerifiedEmail;
       }
+      const isVerifiedForThisEmail =
+        isBackendVerified ||
+        (Boolean(verifiedEmailRef.current) && currentEmailClean === verifiedEmailRef.current);
+      setIsEmailVerified(Boolean(isVerifiedForThisEmail));
     }
-  }, [ProfileState, profileData?.email]);
+  }, [ProfileState, AccountsSetting, cachedVerifiedEmail, profileData?.email]);
 
   useEffect(() => {
     if (route?.params?.selectedStream) {
+      hasUserEditedRef.current = true;
       setIsProfileSaved(false);
       setProfileData((prev) => ({
         ...prev,
@@ -1586,14 +2014,25 @@ const PersonalProfile = ({ navigation, route }) => {
               const newState = addressParse?.state || prev?.address?.state || "";
               const newCity = addressParse?.city || prev?.address?.city || "";
               const newPincode = addressParse?.zipCode || addressParse?.pincode || prev?.address?.pincode || "";
+              const newLat =
+                addressParse?.latitude !== undefined && addressParse?.latitude !== null && String(addressParse.latitude).trim() !== ""
+                  ? String(addressParse.latitude)
+                  : (prev?.address?.coordinates?.latitude || "");
+              const newLng =
+                addressParse?.longitude !== undefined && addressParse?.longitude !== null && String(addressParse.longitude).trim() !== ""
+                  ? String(addressParse.longitude)
+                  : (prev?.address?.coordinates?.longitude || "");
 
               const isChanged =
                 newHomeAddress !== (prev?.address?.homeAddress || "") ||
                 newState !== (prev?.address?.state || "") ||
                 newCity !== (prev?.address?.city || "") ||
-                newPincode !== (prev?.address?.pincode || "");
+                newPincode !== (prev?.address?.pincode || "") ||
+                newLat !== (prev?.address?.coordinates?.latitude || "") ||
+                newLng !== (prev?.address?.coordinates?.longitude || "");
 
               if (isChanged) {
+                hasUserEditedRef.current = true;
                 if (setIsProfileSaved) setIsProfileSaved(false);
                 return {
                   ...prev,
@@ -1604,6 +2043,10 @@ const PersonalProfile = ({ navigation, route }) => {
                     city: newCity,
                     homeAddress: newHomeAddress,
                     address: newHomeAddress,
+                    coordinates: {
+                      latitude: newLat,
+                      longitude: newLng,
+                    },
                   },
                 };
               }
@@ -1623,15 +2066,24 @@ const PersonalProfile = ({ navigation, route }) => {
 
   // // Dispatch actions to fetch data
   useEffect(() => {
+    hasUserEditedRef.current = false;
+    isProfileInitialized.current = false;
     dispatch(getStreamHit());
     dispatch(getSpecialityHit());
-    dispatch(getProfileHit());
+    dispatch(getMembershipHit());
+    dispatch(getProfileHit())
+      .finally(() => {
+        if (!hasUserEditedRef.current) {
+          isProfileInitialized.current = false;
+        }
+      });
   }, [dispatch]);
 
   // Debug ProfileState changes
 
   // Check if all required fields are filled
   const isAllFieldsFilled = () => {
+    const currentProfileObj = unwrapProfile(ProfileState);
     // Check basic compulsory fields
     const hasFirstName =
       (profileData?.firstName || profileDraft?.firstName) &&
@@ -1660,8 +2112,8 @@ const PersonalProfile = ({ navigation, route }) => {
     const hasDegree = Boolean(
       (Array.isArray(doctorEducationList) && doctorEducationList.length > 0) ||
       route?.params?.selectedDegree ||
-      (!isDegreeCleared && ProfileState?.degreeDetails?.[0]?.name) ||
-      (!isDegreeCleared && Array.isArray(ProfileState?.degreeDetails) && ProfileState.degreeDetails.length > 0)
+      (!isDegreeCleared && currentProfileObj?.degreeDetails?.[0]?.name) ||
+      (!isDegreeCleared && Array.isArray(currentProfileObj?.degreeDetails) && currentProfileObj.degreeDetails.length > 0)
     );
 
     return Boolean(
@@ -1678,6 +2130,7 @@ const PersonalProfile = ({ navigation, route }) => {
   };
 
   const handleProfile = async () => {
+    const currentProfileObj = unwrapProfile(ProfileState);
     // Comprehensive validation
     let hasErrors = false;
     let newErrors = {
@@ -1720,14 +2173,18 @@ const PersonalProfile = ({ navigation, route }) => {
 
     // Stream validation
     const currentStream = profileData?.streamDetails?.[0] || profileDraft?.streamDetails?.[0];
-    newErrors.stream = currentStream ? "" : "Please select your stream";
+    const currentStreamKey =
+      currentStream && typeof currentStream === "object"
+        ? currentStream?.id || currentStream?._id || currentStream?.name
+        : currentStream;
+    newErrors.stream = currentStreamKey && isKnownStream(currentStreamKey, StreamState) ? "" : "Please select your stream";
 
     // Degree validation
     const hasDegree = Boolean(
       (Array.isArray(doctorEducationList) && doctorEducationList.length > 0) ||
       route?.params?.selectedDegree ||
-      (!isDegreeCleared && ProfileState?.degreeDetails?.[0]?.name) ||
-      (!isDegreeCleared && Array.isArray(ProfileState?.degreeDetails) && ProfileState.degreeDetails.length > 0)
+      (!isDegreeCleared && currentProfileObj?.degreeDetails?.[0]?.name) ||
+      (!isDegreeCleared && Array.isArray(currentProfileObj?.degreeDetails) && currentProfileObj.degreeDetails.length > 0)
     );
     newErrors.degree = hasDegree ? "" : "Please select your degree";
 
@@ -1765,8 +2222,17 @@ const PersonalProfile = ({ navigation, route }) => {
           clinicErrors[index] = validation.message;
           hasErrors = true;
         } else {
-          clinicErrors[index] = "";
-          cleanClinicNumbers.push(validation.cleanNumber);
+          const dupError = getContactDuplicateError(
+            profileData?.clinicContactNumber,
+            index,
+            profileData?.personalContactNumber
+          );
+          clinicErrors[index] = dupError;
+          if (dupError) {
+            hasErrors = true;
+          } else {
+            cleanClinicNumbers.push(validation.cleanNumber);
+          }
         }
       } else {
         clinicErrors[index] = "";
@@ -1812,20 +2278,34 @@ const PersonalProfile = ({ navigation, route }) => {
     const extractMembershipId = (item) => {
       if (!item) return null;
       if (typeof item === 'object') {
-        const idCandidate = item?.id || item?._id;
+        const idCandidate = item?.id || item?._id || item?.dropdownId;
         if (idCandidate && isObjectId(String(idCandidate))) return String(idCandidate).trim();
       } else if (typeof item === 'string') {
         if (isObjectId(item)) return item.trim();
+        const masterList = [
+          membershipLookupState,
+          membershipLookupState?.data,
+          membershipLookupState?.data?.dropdownData,
+          membershipLookupState?.dropdownData,
+          membershipLookupState?.data?.data,
+        ].find((c) => Array.isArray(c) && c.length > 0) || [];
         const allLists = [
           ...(Array.isArray(profileData?.professionalMembership) ? profileData.professionalMembership : []),
           ...(Array.isArray(doctorMembershipList) ? doctorMembershipList : []),
           ...(Array.isArray(memberShip) ? memberShip : []),
-          ...(Array.isArray(ProfileState?.membershipDetails) ? ProfileState.membershipDetails : []),
-          ...(Array.isArray(ProfileState?.specialityDetails) ? ProfileState.specialityDetails : []),
+          ...(Array.isArray(currentProfileObj?.professionalMembershipDetails) ? currentProfileObj.professionalMembershipDetails : []),
+          ...(Array.isArray(currentProfileObj?.membershipDetails) ? currentProfileObj.membershipDetails : []),
+          ...masterList,
         ];
-        const match = allLists.find(m => typeof m === 'object' && (m?.name === item || m?.label === item));
-        if (match && (match.id || match._id) && isObjectId(String(match.id || match._id))) {
-          return String(match.id || match._id).trim();
+        const target = item.trim().toLowerCase();
+        const match = allLists.find(m => {
+          if (!m || typeof m !== 'object') return false;
+          const label = m?.name || m?.label || m?.value || m?.dropdownValue || m?.dropdownName || m?.text || m?.title || "";
+          return String(label).trim().toLowerCase() === target;
+        });
+        const matchId = match?.id || match?._id || match?.dropdownId;
+        if (matchId && isObjectId(String(matchId))) {
+          return String(matchId).trim();
         }
       }
       return null;
@@ -1835,23 +2315,20 @@ const PersonalProfile = ({ navigation, route }) => {
     if (Array.isArray(profileData?.professionalMembership)) {
       membershipIds = profileData.professionalMembership.map(extractMembershipId).filter(Boolean);
     }
-    if (membershipIds.length === 0 && Array.isArray(doctorMembershipList)) {
-      membershipIds = doctorMembershipList.map(extractMembershipId).filter(Boolean);
-    }
-    if (membershipIds.length === 0 && Array.isArray(memberShip)) {
-      membershipIds = memberShip.map(extractMembershipId).filter(Boolean);
-    }
-    if (membershipIds.length === 0 && Array.isArray(ProfileState?.membershipDetails)) {
-      membershipIds = ProfileState.membershipDetails.map(extractMembershipId).filter(Boolean);
-    }
+    membershipIds = [...new Set(membershipIds)];
 
 
+    const registeredMobile = String(currentProfileObj?.mobile || currentProfileObj?.user?.mobile || "")
+      .replace(/\D/g, "")
+      .slice(-10);
     // Clean altMobile to be array of 10-digit strings (no +91 prefix)
     const rawAltMobiles = [personalValidation.cleanNumber, ...cleanClinicNumbers];
     const altMobileClean = rawAltMobiles
       .map(num => String(num).replace(/\D/g, ""))
       .map(num => num.startsWith("91") && num.length === 12 ? num.substring(2) : num)
-      .filter(num => num.length === 10);
+      .filter(num => num.length === 10)
+      // The account's own registered mobile can't be an alternate number (server: 409 already registered)
+      .filter(num => num !== registeredMobile);
 
     // Specialty array of IDs
     let specIds = [];
@@ -1864,82 +2341,126 @@ const PersonalProfile = ({ navigation, route }) => {
         return found ? (found.id || found._id) : str;
       }).filter(Boolean);
     }
-    if (specIds.length === 0) {
-      specIds = ["65f5e71dae445f7492eb65bf"];
-    }
 
-    const streamVal =
+    const streamValRaw =
       route?.params?.streamId ||
-      profileDraft?.streamId ||
       profileData?.streamId ||
       selectedStream?.key ||
-      (ProfileState?.streamDetails?.[0]?.id || ProfileState?.streamDetails?.[0]?._id) ||
-      (ProfileState?.stream?.id || ProfileState?.stream?._id || (typeof ProfileState?.stream === 'string' ? ProfileState.stream : '')) ||
-      "65f5e46e81165c5c96ebc4bc";
+      (currentProfileObj?.streamDetails?.[0]?.id || currentProfileObj?.streamDetails?.[0]?._id) ||
+      (currentProfileObj?.stream?.id || currentProfileObj?.stream?._id || (typeof currentProfileObj?.stream === 'string' ? currentProfileObj.stream : '')) ||
+      (currentProfileObj?.doctorProfile?.stream) ||
+      profileDraft?.streamId ||
+      "";
+    // Never send a stream id the stream list doesn't know
+    const streamVal = isKnownStream(streamValRaw, StreamState) ? streamValRaw : "";
 
-    const degreeData = !isDegreeCleared ? ProfileState?.degreeDetails?.[0] : null;
-    const degreeIdVal =
-      route?.params?.degreeId ||
-      profileDraft?.degreeId ||
-      profileData?.degreeId ||
-      (doctorEducationList?.[0]?.degreeId || doctorEducationList?.[0]?.id) ||
-      (ProfileState?.degreeDetails?.[0]?.id || ProfileState?.degreeDetails?.[0]?._id) ||
-      degreeData?.id ||
-      "65f5ee422a629ef31444908d";
-
-    const collegeVal =
-      route?.params?.collegeId ||
-      profileDraft?.collegeId ||
-      profileData?.collegeId ||
-      (doctorEducationList?.[0]?.collegeId || doctorEducationList?.[0]?.id) ||
-      (ProfileState?.collegeDetails?.[0]?.id || ProfileState?.collegeDetails?.[0]?._id) ||
-      (ProfileState?.college?.id || ProfileState?.college?._id || (typeof ProfileState?.college === 'string' ? ProfileState.college : '')) ||
-      "65f5e46e81165c5c96ebc4bc";
-
-    const expVal = profileData?.experience || profileDraft?.experience || ProfileState?.yearsOfExperience || ProfileState?.experience;
+    const expVal =
+      profileData?.experience !== undefined && profileData?.experience !== null && String(profileData.experience).trim() !== ""
+        ? profileData.experience
+        : currentProfileObj?.doctorProfile?.yearsOfExperience ?? currentProfileObj?.yearsOfExperience ?? currentProfileObj?.experience ?? "";
     const parsedExp = parseInt(expVal, 10);
     const yearsOfExperienceVal = !isNaN(parsedExp) ? parsedExp : 0;
 
-    const dobVal = profileData?.dob || profileDraft?.dob || ProfileState?.dob || ProfileState?.doctorProfile?.dob;
+    const dobVal = profileData?.dob || currentProfileObj?.doctorProfile?.dob || currentProfileObj?.dob;
+
+    const coordObj = profileData?.address?.coordinates;
+    const latStr =
+      coordObj && !Array.isArray(coordObj) && coordObj.latitude != null && String(coordObj.latitude).trim() !== ""
+        ? String(coordObj.latitude).trim()
+        : Array.isArray(coordObj) && coordObj[1] != null && Number(coordObj[1]) !== 0
+          ? String(coordObj[1])
+          : profileData?.address?.latitude != null && String(profileData.address.latitude).trim() !== ""
+            ? String(profileData.address.latitude).trim()
+            : "";
+    const lngStr =
+      coordObj && !Array.isArray(coordObj) && coordObj.longitude != null && String(coordObj.longitude).trim() !== ""
+        ? String(coordObj.longitude).trim()
+        : Array.isArray(coordObj) && coordObj[0] != null && Number(coordObj[0]) !== 0
+          ? String(coordObj[0])
+          : profileData?.address?.longitude != null && String(profileData.address.longitude).trim() !== ""
+            ? String(profileData.address.longitude).trim()
+            : "";
 
     // Prepare API payload matching backend exact schema
     const apiPayload = {
       name: {
-        firstName: profileData?.firstName?.trim() || profileDraft?.firstName?.trim() || "",
-        lastName: profileData?.lastName?.trim() || profileDraft?.lastName?.trim() || "",
+        firstName: profileData?.firstName?.trim() || "",
+        lastName: profileData?.lastName?.trim() || "",
       },
-      email: profileData?.email?.trim() || profileDraft?.email?.trim() || "",
-      about: profileData?.about?.trim() || profileDraft?.about?.trim() || "",
-      dob: moment(dobVal).isValid()
-        ? moment(dobVal).format("YYYY-MM-DD")
-        : "2000-02-02",
-      state: profileData?.address?.state?.trim() || profileDraft?.address?.state?.trim() || "",
-      city: profileData?.address?.city?.trim() || profileDraft?.address?.city?.trim() || "",
-      pincode: profileData?.address?.pincode?.trim() || profileDraft?.address?.pincode?.trim() || "",
-      homeAddress: profileData?.address?.homeAddress?.trim() || profileData?.address?.address?.trim() || profileDraft?.address?.homeAddress?.trim() || "",
-      latitude: profileData?.address?.coordinates?.latitude != null
-        ? String(profileData.address.coordinates.latitude)
-        : profileData?.address?.coordinates?.[1] != null
-          ? String(profileData.address.coordinates[1])
-          : profileData?.address?.latitude != null
-            ? String(profileData.address.latitude)
-            : "",
-      longitude: profileData?.address?.coordinates?.longitude != null
-        ? String(profileData.address.coordinates.longitude)
-        : profileData?.address?.coordinates?.[0] != null
-          ? String(profileData.address.coordinates[0])
-          : profileData?.address?.longitude != null
-            ? String(profileData.address.longitude)
-            : "",
-      altMobile: altMobileClean.length > 0 ? altMobileClean : (Array.isArray(ProfileState?.altMobile) && ProfileState.altMobile.length > 0 ? ProfileState.altMobile : []),
-      gender: (profileData?.gender || profileDraft?.gender || ProfileState?.gender || "male").toLowerCase(),
+      email: profileData?.email?.trim() || "",
+      about: profileData?.about?.trim() || "",
+      ...(moment(dobVal).isValid() ? { dob: moment(dobVal).format("YYYY-MM-DD") } : {}),
+      state: profileData?.address?.state?.trim() || "",
+      city: profileData?.address?.city?.trim() || "",
+      pincode: profileData?.address?.pincode?.trim() || "",
+      homeAddress: profileData?.address?.homeAddress?.trim() || profileData?.address?.address?.trim() || "",
+      latitude: latStr,
+      longitude: lngStr,
+      altMobile: [...new Set(altMobileClean)],
+      gender: (profileData?.gender || currentProfileObj?.doctorProfile?.gender || currentProfileObj?.gender || "male").toLowerCase(),
       stream: streamVal,
-      degree: degreeIdVal,
       speciality: specIds,
-      college: collegeVal,
       professionalMembership: membershipIds,
       yearsOfExperience: yearsOfExperienceVal,
     };
+
+    // submit-profile overwrites the whole profile: leave out fields that are empty
+    // instead of sending 0 / "" / [] (which would wipe what the server has).
+    const hasExperienceInput = String(expVal ?? "").trim().length > 0;
+    if (!hasExperienceInput) {
+      delete apiPayload.yearsOfExperience;
+    }
+    console.log("📚 EDUCATION LIST (before payload):", JSON.stringify(doctorEducationList, null, 2));
+    // Full education list, in the server's shape: [{ degree, college, yearOfPassing }]
+    // The backend writes degree / college from education[0] itself, so only the list is sent.
+    const isId = (v) => typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v.trim());
+    const currentYear = new Date().getFullYear();
+    let badYear = false;
+    const educationPayload = (Array.isArray(doctorEducationList) ? doctorEducationList : [])
+      .filter((e) => isId(e?.degreeId) || isId(e?.collegeId))
+      .map((e) => {
+        const entry = {};
+        if (isId(e?.degreeId)) entry.degree = e.degreeId.trim();
+        if (isId(e?.collegeId)) entry.college = e.collegeId.trim();
+        if (e?.year !== undefined && e?.year !== null && String(e.year).trim() !== "") {
+          const yr = Number(String(e.year).trim());
+          if (Number.isInteger(yr) && yr >= 1950 && yr <= currentYear) entry.yearOfPassing = yr;
+          else badYear = true;
+        }
+        return entry;
+      });
+    if (educationPayload.length === 0) {
+      setValidationErrors((prev) => ({ ...prev, degree: "Please select your degree" }));
+      Alert.alert(t("translation.error"), "Please select your degree");
+      return;
+    }
+    if (badYear) {
+      Alert.alert(t("translation.error"), `Year of passing must be between 1950 and ${currentYear}`);
+      return;
+    }
+    apiPayload.education = educationPayload;
+
+    // No hardcoded fallback ids: an unknown stream / speciality is left out
+    if (!streamVal) delete apiPayload.stream;
+    if (specIds.length === 0) delete apiPayload.speciality;
+    const hasUnresolvedMemberships =
+      Array.isArray(profileData?.professionalMembership) &&
+      profileData.professionalMembership.length > 0 &&
+      membershipIds.length === 0;
+    const serverHadMemberships =
+      (Array.isArray(currentProfileObj?.professionalMembershipDetails) && currentProfileObj.professionalMembershipDetails.length > 0) ||
+      (Array.isArray(currentProfileObj?.doctorProfile?.professionalMembership) && currentProfileObj.doctorProfile.professionalMembership.length > 0);
+    if (hasUnresolvedMemberships || (membershipIds.length === 0 && !hasEditedMembershipRef.current && serverHadMemberships)) {
+      delete apiPayload.professionalMembership;
+    }
+    const addressKeys = ["state", "city", "pincode", "homeAddress", "latitude", "longitude"];
+    if (!["state", "city", "pincode", "homeAddress"].some((k) => String(apiPayload[k] || "").trim())) {
+      addressKeys.forEach((k) => delete apiPayload[k]);
+    } else {
+      ["latitude", "longitude"].forEach((k) => {
+        if (!String(apiPayload[k] || "").trim()) delete apiPayload[k];
+      });
+    }
 
     console.log("==========================================");
     console.log("🚀 SUBMIT PROFILE API ENDPOINT: PUT /doctor/submit-profile");
@@ -1947,9 +2468,11 @@ const PersonalProfile = ({ navigation, route }) => {
     console.log("==========================================");
 
     // Call update-contact API for altMobile
+    // Background sync: no popup, the profile save shows its own result
     dispatch(updateContactHit({
       type: "altMobile",
       values: apiPayload.altMobile || [],
+      silent: true,
     }));
 
     dispatch(SubmitProfileHit(apiPayload))
@@ -1962,26 +2485,32 @@ const PersonalProfile = ({ navigation, route }) => {
         });
         if (apiPayload.homeAddress || apiPayload.city || apiPayload.state || apiPayload.pincode) {
           AppStorage.setAddress(JSON.stringify({
-            homeAddress: apiPayload.homeAddress,
-            city: apiPayload.city,
-            state: apiPayload.state,
-            pincode: apiPayload.pincode,
-            address: apiPayload.homeAddress,
+            homeAddress: apiPayload.homeAddress || "",
+            city: apiPayload.city || "",
+            state: apiPayload.state || "",
+            pincode: apiPayload.pincode || "",
+            address: apiPayload.homeAddress || "",
+            latitude: apiPayload.latitude || null,
+            longitude: apiPayload.longitude || null,
           }));
         }
         dispatch(updateProfileDraft({
           ...apiPayload,
           streamId: streamVal,
-          degreeId: degreeIdVal,
-          collegeId: collegeVal,
+          degreeId: educationPayload[0]?.degree || "",
+          collegeId: educationPayload[0]?.college || "",
         }));
-        Alert.alert(
-          t("translation.success"),
-          t("translation.profileUpdatedSuccessfully")
-        );
+        // SubmitProfileHit already shows the success alert
         console.log("API Response:", response);
+        hasUserEditedRef.current = false;
+        hasEditedMembershipRef.current = false;
+        specialtyEditedRef.current = false;
+        membershipPickedRef.current = false;
+        educationPickedRef.current = false;
         isProfileInitialized.current = false;
         dispatch(getProfileHit({ showGlobalLoader: false }));
+        dispatch(getDisplayProfileHit());
+        refreshDoctorCard();
         dispatch(ProfilePercentage({ showGlobalLoader: false }));
       })
       .catch((error) => {
@@ -2000,9 +2529,9 @@ const PersonalProfile = ({ navigation, route }) => {
           flex: 1,
           backgroundColor:
             colorScheme === "justDark"
-              ? "#09090B"
+              ? "#000000"
               : colorScheme === "dark"
-                ? "#0F172A"
+                ? "#212121"
                 : "#F8FAFC",
         }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -2016,9 +2545,9 @@ const PersonalProfile = ({ navigation, route }) => {
           style={{
             backgroundColor:
               colorScheme === "justDark"
-                ? "#09090B"
+                ? "#000000"
                 : colorScheme === "dark"
-                  ? "#0F172A"
+                  ? "#212121"
                   : "#F8FAFC",
           }}
         >
@@ -2101,11 +2630,14 @@ const PersonalProfile = ({ navigation, route }) => {
               </View>
 
               <View style={styles.progressBarContainer}>
-                <View
+                <Animated.View
                   style={[
                     styles.progressBar,
                     {
-                      width: `${Math.max(5, Math.min(100, Math.round(getHeaderPercentage() * 100)))}%`,
+                      width: animatedProgress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ["0%", "100%"],
+                      }),
                       backgroundColor: "#007AFF",
                     },
                   ]}
@@ -2120,15 +2652,16 @@ const PersonalProfile = ({ navigation, route }) => {
               {
                 backgroundColor:
                   colorScheme === "justDark"
-                    ? "#09090B"
+                    ? "#000000"
                     : colorScheme === "dark"
-                      ? "#0F172A"
+                      ? "#212121"
                       : "#F8FAFC",
               },
             ]}
           >
             {/* About Field */}
             <RenderField
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="about"
               label={t("translation.about") || "About"}
               profileData={profileData}
@@ -2171,11 +2704,11 @@ const PersonalProfile = ({ navigation, route }) => {
                     borderBottomWidth: 1,
                     borderBottomColor:
                       colorScheme === "dark" || colorScheme === "justDark"
-                        ? "#2C2C2E"
+                        ? "#2C2C2C"
                         : "#E5E5EA",
                     backgroundColor:
                       colorScheme === "dark" || colorScheme === "justDark"
-                        ? "#1C1C1E"
+                        ? "#2C2C2C"
                         : "#FFFFFF",
                   }}
                 >
@@ -2187,7 +2720,7 @@ const PersonalProfile = ({ navigation, route }) => {
                       borderRadius: 18,
                       backgroundColor:
                         colorScheme === "dark" || colorScheme === "justDark"
-                          ? "#2C2C2E"
+                          ? "#2C2C2C"
                           : "#F0F0F5",
                       alignItems: "center",
                       justifyContent: "center",
@@ -2223,6 +2756,7 @@ const PersonalProfile = ({ navigation, route }) => {
                   <TouchableOpacity
                     onPress={() => {
                       if (tempAboutText !== (profileData?.about || "")) {
+                        hasUserEditedRef.current = true;
                         setProfileData((prev) => ({
                           ...prev,
                           about: tempAboutText,
@@ -2262,7 +2796,7 @@ const PersonalProfile = ({ navigation, route }) => {
                       flex: 1,
                       backgroundColor:
                         colorScheme === "dark" || colorScheme === "justDark"
-                          ? "#1C1C1E"
+                          ? "#2C2C2C"
                           : "#FFFFFF",
                       borderRadius: 16,
                       padding: 16,
@@ -2312,7 +2846,7 @@ const PersonalProfile = ({ navigation, route }) => {
                         borderTopWidth: 1,
                         borderTopColor:
                           colorScheme === "dark" || colorScheme === "justDark"
-                            ? "#2C2C2E"
+                            ? "#2C2C2C"
                             : "#F1F5F9",
                       }}
                     >
@@ -2354,6 +2888,8 @@ const PersonalProfile = ({ navigation, route }) => {
             </Modal>
 
             <RenderField
+
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="firstName"
               label={t("translation.firstNameRequired") || "First Name*"}
               profileData={profileData}
@@ -2364,6 +2900,7 @@ const PersonalProfile = ({ navigation, route }) => {
               setIsProfileSaved={setIsProfileSaved}
             />
             <RenderField
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="lastName"
               label={t("translation.lastNameRequired") || "Last Name*"}
               profileData={profileData}
@@ -2374,9 +2911,10 @@ const PersonalProfile = ({ navigation, route }) => {
               setIsProfileSaved={setIsProfileSaved}
             />
             <RenderField
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="dob"
               label={t("translation.dobRequired") || "D.O.B*"}
-              value={moment(profileData?.dob).format("DD/MM/YYYY")}
+              value={profileData?.dob && moment(profileData.dob).isValid() ? moment(profileData.dob).format("DD/MM/YYYY") : ""}
               profileData={profileData}
               setProfileData={setProfileData}
               validationErrors={validationErrors}
@@ -2386,6 +2924,7 @@ const PersonalProfile = ({ navigation, route }) => {
               setIsProfileSaved={setIsProfileSaved}
             />
             <RenderField
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="email"
               label={t("translation.email") || "Email"}
               profileData={profileData}
@@ -2393,7 +2932,7 @@ const PersonalProfile = ({ navigation, route }) => {
               validationErrors={validationErrors}
               setValidationErrors={setValidationErrors}
               keyboardType="email-address"
-              editable={!isEmailVerified}
+              editable={true}
               isVerified={isEmailVerified}
               onVerifyPress={handleSendEmailOtp}
               isVerifying={isSendingEmailOtp}
@@ -2437,10 +2976,9 @@ const PersonalProfile = ({ navigation, route }) => {
               maximumDate={new Date()}
               onConfirm={(dates) => {
                 setDateVisible(false);
-                setProfileData({
-                  ...profileData,
-                  dob: dates,
-                });
+                hasUserEditedRef.current = true;
+                setProfileData((prev) => ({ ...prev, dob: dates }));
+                setIsProfileSaved(false);
               }}
               onCancel={() => {
                 setDateVisible(false);
@@ -2454,7 +2992,7 @@ const PersonalProfile = ({ navigation, route }) => {
                   {
                     fontSize: textScale(12),
                     fontWeight: "500",
-                    color: colorScheme === "light" ? "#94A3B8" : "#94A3B8",
+                    color: colorScheme === "light" ? "#94A3B8" : "#A0A0A0",
                   },
                 ]}
               >
@@ -2465,8 +3003,7 @@ const PersonalProfile = ({ navigation, route }) => {
                   styles.fieldInputContainer,
                   {
                     borderBottomWidth: 1,
-                    borderBottomColor:
-                      colorScheme === "light" ? "#CBD5E1" : "#475569",
+                    borderBottomColor: getUnderlineColor(colorScheme),
                   },
                   validationErrors.personalContactNumber &&
                   styles.errorInputContainer,
@@ -2480,16 +3017,25 @@ const PersonalProfile = ({ navigation, route }) => {
                       fontSize: textScale(16),
                       fontWeight: "600",
                       color:
-                        colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                        colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                     },
                   ]}
                   value={profileData?.personalContactNumber || ""}
                   onChangeText={(value) => {
                     const formattedValue = formatMobileNumber(value);
+                    hasUserEditedRef.current = true;
+                    setIsProfileSaved(false);
 
                     setProfileData((prev) => ({
                       ...prev,
                       personalContactNumber: formattedValue,
+                    }));
+                    setValidationErrors((prev) => ({
+                      ...prev,
+                      clinicContactNumber: getAllContactDuplicateErrors(
+                        profileData?.clinicContactNumber,
+                        formattedValue
+                      ),
                     }));
 
                     if (
@@ -2539,13 +3085,14 @@ const PersonalProfile = ({ navigation, route }) => {
                   const canAddMore = contacts.length < 3;
 
                   return (
+                    <React.Fragment key={index}>
                     <View
-                      key={index}
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
                         justifyContent: "flex-end",
                         marginTop: index === 0 ? 16 : 14,
+                        paddingLeft: 60,
                       }}
                     >
                       {isLastRow && canAddMore ? (
@@ -2554,6 +3101,25 @@ const PersonalProfile = ({ navigation, route }) => {
                           onPress={() => {
                             let list = [...contacts];
                             if (list.length >= 3) return;
+                            const lastValue = list[list.length - 1];
+                            if (!toTenDigit(lastValue)) {
+                              Alert.alert(
+                                "Add contact",
+                                "Please enter a valid number before adding another contact."
+                              );
+                              return;
+                            }
+                            const dupErrors = getAllContactDuplicateErrors(
+                              list,
+                              profileData?.personalContactNumber
+                            );
+                            if (dupErrors.some(Boolean)) {
+                              setValidationErrors((prev) => ({
+                                ...prev,
+                                clinicContactNumber: dupErrors,
+                              }));
+                              return;
+                            }
                             list.push("");
                             setProfileData((prev) => ({
                               ...prev,
@@ -2561,34 +3127,42 @@ const PersonalProfile = ({ navigation, route }) => {
                             }));
                             setIsProfileSaved(false);
                           }}
+                          accessibilityLabel="Add another contact number"
+                          hitSlop={8}
                           style={{
-                            marginRight: 16,
-                            padding: 4,
+                            marginRight: 12,
+                            width: 28,
+                            height: 28,
+                            borderRadius: 14,
+                            borderWidth: 1.5,
+                            borderColor: colorScheme === "light" ? "#94A3B8" : "#6B7280",
+                            backgroundColor: colorScheme === "light" ? "#F1F5F9" : "rgba(255, 255, 255, 0.08)",
+                            alignItems: "center",
+                            justifyContent: "center",
                           }}
                         >
                           <Text
                             style={{
-                              fontSize: 24,
-                              fontWeight: "bold",
-                              color:
-                                colorScheme === "light" ? "#000" : "#FFF",
+                              fontSize: 18,
+                              lineHeight: 20,
+                              fontWeight: "700",
+                              color: colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                             }}
                           >
                             +
                           </Text>
                         </TouchableOpacity>
                       ) : (
-                        <View style={{ width: 32 }} />
+                        <View style={{ width: 40 }} />
                       )}
 
                       <View
                         style={[
                           styles.fieldInputContainer,
                           {
-                            width: "65%",
-                            borderBottomWidth: 1,
-                            borderBottomColor:
-                              colorScheme === "light" ? "#CBD5E1" : "#475569",
+                            flex: 1,
+                            borderBottomWidth: UNDERLINE_WIDTH,
+                            borderBottomColor: getUnderlineColor(colorScheme),
                           },
                           validationErrors.clinicContactNumber?.[index] &&
                           styles.errorInputContainer,
@@ -2602,7 +3176,7 @@ const PersonalProfile = ({ navigation, route }) => {
                               fontSize: textScale(16),
                               fontWeight: "600",
                               color:
-                                colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                                colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                             },
                           ]}
                           value={contactValue || ""}
@@ -2614,6 +3188,13 @@ const PersonalProfile = ({ navigation, route }) => {
                             setProfileData((prev) => ({
                               ...prev,
                               clinicContactNumber: list,
+                            }));
+                            setValidationErrors((prev) => ({
+                              ...prev,
+                              clinicContactNumber: getAllContactDuplicateErrors(
+                                list,
+                                profileData?.personalContactNumber
+                              ),
                             }));
                             setIsProfileSaved(false);
                           }}
@@ -2629,18 +3210,12 @@ const PersonalProfile = ({ navigation, route }) => {
                         />
                       </View>
 
-                      {index > 0 ? (
+                      {index > 0 || (contactValue && String(contactValue).trim()) ? (
                         <TouchableOpacity
                           activeOpacity={0.7}
-                          onPress={() => {
-                            let list = [...contacts];
-                            list.splice(index, 1);
-                            setProfileData((prev) => ({
-                              ...prev,
-                              clinicContactNumber: list,
-                            }));
-                            setIsProfileSaved(false);
-                          }}
+                          disabled={isDeletingContact}
+                          hitSlop={8}
+                          onPress={() => deleteAdditionalContact(index)}
                           style={{
                             marginLeft: 10,
                             padding: 4,
@@ -2666,6 +3241,17 @@ const PersonalProfile = ({ navigation, route }) => {
                         <View style={{ width: 32 }} />
                       )}
                     </View>
+                    {validationErrors.clinicContactNumber?.[index] ? (
+                      <Text
+                        style={[
+                          styles.errorText,
+                          { width: "65%", alignSelf: "flex-end", marginRight: 32 },
+                        ]}
+                      >
+                        {validationErrors.clinicContactNumber[index]}
+                      </Text>
+                    ) : null}
+                    </React.Fragment>
                   );
                 });
               })()}
@@ -2702,9 +3288,18 @@ const PersonalProfile = ({ navigation, route }) => {
               validationErrors={validationErrors}
               setValidationErrors={setValidationErrors}
               setIsProfileSaved={setIsProfileSaved}
+              disabled={isStreamLocked}
+              helperText={
+                t("translation.streamLockedMsg") !== "translation.streamLockedMsg" && t("translation.streamLockedMsg")
+                  ? t("translation.streamLockedMsg")
+                  : "Stream can't be changed once it has been added."
+              }
               onStreamSelect={(streamId) => {
                 // Fetch degrees when stream is selected
                 dispatch(getDegreeHit(streamId));
+                streamTouchedRef.current = true;
+                const picked = getStreamLookupList(StreamState).find((s) => (s?.id || s?._id) === streamId);
+                dispatch(updateProfileDraft({ streamId, selectedStream: picked?.name || "", stream: picked?.name || "" }));
               }}
               onStreamChange={() => {
                 setIsDegreeCleared(true);
@@ -2715,39 +3310,38 @@ const PersonalProfile = ({ navigation, route }) => {
             <FloatingDropdownField
               label={t("translation.selectDegree") || "Degree*"}
               value={
+                getEducationDisplay(doctorEducationList) ||
                 route?.params?.selectedDegree ||
-                (Array.isArray(doctorEducationList) && doctorEducationList.length > 0
-                  ? doctorEducationList.map((e) => e.degree).filter(Boolean).join(", ")
-                  : "") ||
-                (!isDegreeCleared && ProfileState?.degreeDetails?.map((elem) => elem.name).filter(Boolean).join(", ")) ||
+                (!isDegreeCleared && unwrapProfile(ProfileState)?.degreeDetails?.map((elem) => elem.name).filter(Boolean).join(", ")) ||
                 ""
               }
-              disabled={!profileData?.streamDetails?.[0]}
+              disabled={!getCurrentStream()}
               onPress={() => {
+                educationPickedRef.current = true;
+                const currentProfileObj = unwrapProfile(ProfileState);
                 const degreeValue =
-                  route?.params?.selectedDegree ||
                   (Array.isArray(doctorEducationList) && doctorEducationList.length > 0
                     ? doctorEducationList.map((e) => e.degree).filter(Boolean).join(", ")
                     : "") ||
-                  (!isDegreeCleared && ProfileState?.degreeDetails?.map((elem) => elem.name).filter(Boolean).join(", ")) ||
+                  route?.params?.selectedDegree ||
+                  (!isDegreeCleared && currentProfileObj?.degreeDetails?.map((elem) => elem.name).filter(Boolean).join(", ")) ||
                   "";
 
                 const hasDegreeData = Boolean(degreeValue && degreeValue.trim().length > 0);
 
+                const currentStream = getCurrentStream();
                 if (hasDegreeData) {
                   navigation.navigate("Qualification", {
-                    selectedDegree: route?.params?.selectedDegree || doctorEducationList?.[0]?.degree || ProfileState?.degreeDetails?.[0]?.name,
-                    selectedCollege: route?.params?.selectedCollege || doctorEducationList?.[0]?.name || ProfileState?.degreeDetails?.[0]?.collegeName || ProfileState?.degreeDetails?.[0]?.college,
-                    selectedYear: route?.params?.selectedYear || doctorEducationList?.[0]?.year || ProfileState?.degreeDetails?.[0]?.passingYear || ProfileState?.degreeDetails?.[0]?.year,
+                    currentStreamId: currentStream?.id || "",
+                    currentStreamName: currentStream?.name || "",
+                    selectedDegree: route?.params?.selectedDegree || doctorEducationList?.[0]?.degree || currentProfileObj?.degreeDetails?.[0]?.name,
+                    selectedCollege: route?.params?.selectedCollege || doctorEducationList?.[0]?.name || currentProfileObj?.degreeDetails?.[0]?.collegeName || currentProfileObj?.degreeDetails?.[0]?.college,
+                    selectedYear: route?.params?.selectedYear || doctorEducationList?.[0]?.year || currentProfileObj?.degreeDetails?.[0]?.passingYear || currentProfileObj?.degreeDetails?.[0]?.year,
                   });
                 } else {
-                  const streamName = profileData?.streamDetails?.[0];
-                  let streamId = ProfileState?.streamDetails?.[0]?.id || "65f5e46e81165c5c96ebc4bc";
-                  if (streamName && StreamState) {
-                    const found = StreamState.find(s => s.name === streamName || s.label === streamName);
-                    if (found) {
-                      streamId = found.id || found._id;
-                    }
+                  const streamId = currentStream?.id || "";
+                  if (currentStream?.id) {
+                    dispatch(updateProfileDraft({ streamId: currentStream.id, selectedStream: currentStream.name, stream: currentStream.name }));
                   }
                   navigation.navigate("SelectDegree", { streamId });
                 }
@@ -2758,6 +3352,7 @@ const PersonalProfile = ({ navigation, route }) => {
               label={t("translation.specialityRequired") || "Speciality*"}
               value={getSpecialList(profileData?.speciality, SpecialityState, ProfileState)}
               onPress={() => {
+                specialtyEditedRef.current = true;
                 dispatch(addSpecialty(profileData?.speciality || []));
                 navigation.navigate("SelectSpecial");
               }}
@@ -2767,12 +3362,15 @@ const PersonalProfile = ({ navigation, route }) => {
               label={t("translation.professionalMembership") || "Professional membership"}
               value={getMembershipDisplay(profileData?.professionalMembership, memberShip, ProfileState)}
               onPress={() => {
+                membershipPickedRef.current = true;
                 dispatch(addMembership(profileData?.professionalMembership || memberShip || []));
                 navigation.navigate("MembershipSelect");
               }}
             />
 
             <RenderField
+
+              hasUserEditedRef={hasUserEditedRef}
               textInputId="experience"
               label={t("translation.experienceRequired") || "Years of Experience*"}
               profileData={profileData}
@@ -2787,15 +3385,15 @@ const PersonalProfile = ({ navigation, route }) => {
           </View>
         </ScrollView>
 
-        {!isProfileSaved && (
+        {/* Save shows when something changed or a required field is still empty.
+            It is in the normal layout (negative margin overlays the list) instead of
+            position: absolute, so KeyboardAvoidingView lifts it above the keyboard. */}
+        {(!isProfileSaved || !isAllFieldsFilled()) && (
           <View
             pointerEvents="box-none"
             style={{
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 120,
+              height: isKeyboardOpen ? 72 : 120,
+              marginTop: isKeyboardOpen ? -72 : -120,
               justifyContent: "flex-start",
               paddingHorizontal: 20,
               paddingTop: 10,
@@ -2830,11 +3428,12 @@ const PersonalProfile = ({ navigation, route }) => {
               />
             )}
 
+            {/* Always tappable: handleProfile validates and highlights empty required fields */}
             <RightButton
+              backgroundColor="#22C55E"
               onPress={() => {
                 handleProfile();
               }}
-              disabled={!isAllFieldsFilled()}
             />
           </View>
         )}
@@ -2956,15 +3555,57 @@ const getSpecialityData = (SpecialityState) => {
   return SpecialityArr;
 };
 
+const getStreamLookupList = (StreamState) =>
+  Array.isArray(StreamState) ? StreamState : Array.isArray(StreamState?.data) ? StreamState.data : [];
+
+// A 24-char hex value is an id; it only counts if the stream list knows it.
+// Until the list has loaded we trust the value.
+const isKnownStream = (streamVal, StreamState) => {
+  const str = String(streamVal || "").trim();
+  if (!str) return false;
+  const list = getStreamLookupList(StreamState);
+  if (list.length === 0) return true;
+  return list.some((s) => s?.id === str || s?._id === str || s?.name === str || s?.label === str);
+};
+
+// Where a profile's stream can come from, best first. The saved stream id can be
+// stale (backend then returns streamDetails: []), so fall back to the streamId on
+// the saved degree / college, which the backend always fills in.
+const getProfileStreamCandidates = (p) => {
+  if (!p) return [];
+  return [
+    p?.doctorProfile?.streamName,
+    ...(Array.isArray(p?.streamDetails) ? p.streamDetails : []),
+    p?.stream,
+    p?.doctorProfile?.stream,
+    ...(Array.isArray(p?.degreeDetails) ? p.degreeDetails.map((d) => d?.streamId) : []),
+    ...(Array.isArray(p?.collegeDetails) ? p.collegeDetails.map((c) => c?.streamId) : []),
+  ].filter(Boolean);
+};
+
+// First candidate that is a real stream, as { id, name }
+const pickProfileStream = (profile, StreamState) => {
+  const list = getStreamLookupList(StreamState);
+  if (list.length === 0) return null;
+  for (const c of getProfileStreamCandidates(profile)) {
+    const key = String((typeof c === "object" ? c?.id || c?._id || c?.name : c) || "").trim();
+    if (!key) continue;
+    const found = list.find((s) => s?.id === key || s?._id === key || s?.name === key || s?.label === key);
+    if (found) return { id: found.id || found._id, name: found.name || found.label || "" };
+  }
+  return null;
+};
+
 const resolveStreamName = (streamVal, StreamState, ProfileState) => {
   if (!streamVal) return null;
   if (typeof streamVal === 'object') return streamVal?.name || streamVal?.label || null;
   const str = String(streamVal).trim();
   if (!str) return null;
 
+  const profileObj = unwrapProfile(ProfileState);
   let streamList = [];
-  if (Array.isArray(ProfileState?.streamDetails)) {
-    streamList = [...streamList, ...ProfileState.streamDetails];
+  if (Array.isArray(profileObj?.streamDetails)) {
+    streamList = [...streamList, ...profileObj.streamDetails];
   }
   if (Array.isArray(StreamState)) {
     streamList = [...streamList, ...StreamState];
@@ -2978,6 +3619,8 @@ const resolveStreamName = (streamVal, StreamState, ProfileState) => {
     );
     if (found && typeof found === 'object') return found.name || found.label || str;
   }
+  // Raw id that matches no stream: show nothing instead of the id
+  if (/^[a-f0-9]{24}$/i.test(str) && getStreamLookupList(StreamState).length > 0) return null;
   return str;
 };
 
@@ -2987,9 +3630,10 @@ const resolveSpecialityItem = (s, SpecialityState, ProfileState) => {
   const str = String(s).trim();
   if (!str) return "";
 
+  const profileObj = unwrapProfile(ProfileState);
   let specList = [];
-  if (Array.isArray(ProfileState?.specialityDetails)) {
-    specList = [...specList, ...ProfileState.specialityDetails];
+  if (Array.isArray(profileObj?.specialityDetails)) {
+    specList = [...specList, ...profileObj.specialityDetails];
   }
   if (Array.isArray(SpecialityState)) {
     specList = [...specList, ...SpecialityState];
@@ -3006,6 +3650,16 @@ const resolveSpecialityItem = (s, SpecialityState, ProfileState) => {
     if (found && typeof found === 'object') return found.name || found.speciality || found.label || str;
   }
   return str;
+};
+
+// One line per education entry (same as the Education screen: "Degree - Year"),
+// so two entries with the same degree at different colleges both show.
+const getEducationDisplay = (eduList) => {
+  if (!Array.isArray(eduList) || eduList.length === 0) return "";
+  return eduList
+    .filter((e) => String(e?.degree || "").trim())
+    .map((e) => (String(e?.year || "").trim() ? `${e.degree} - ${e.year}` : e.degree))
+    .join("\n");
 };
 
 const getSpecialList = (array, SpecialityState, ProfileState) => {
@@ -3032,8 +3686,10 @@ const getMembershipDisplay = (profMem, contextMem, ProfileState) => {
     const list = contextMem.map(item => (typeof item === 'object' ? item?.name || "" : String(item))).filter(Boolean);
     if (list.length > 0) return list.join(", ");
   }
-  if (Array.isArray(ProfileState?.membershipDetails) && ProfileState.membershipDetails.length > 0) {
-    const list = ProfileState.membershipDetails.map(elem => elem.name).filter(Boolean);
+  const profileObj = unwrapProfile(ProfileState);
+  const serverMemberships = profileObj?.professionalMembershipDetails || profileObj?.membershipDetails;
+  if (Array.isArray(serverMemberships) && serverMemberships.length > 0) {
+    const list = serverMemberships.map(elem => (typeof elem === 'object' ? elem?.name || "" : String(elem))).filter(Boolean);
     if (list.length > 0) return list.join(", ");
   }
   return "";

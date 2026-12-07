@@ -225,6 +225,8 @@ const AppStorage = {
       await this.removeItemKey(key.ADDRESS);
       await this.removeItemKey(key.ALL_IMAGES);
       await this.removeItemKey(key.CLINICAL_DATA_HOLIDAYS);
+      // Face ID login belongs to the logged-in user
+      await this.removeItemKey('biometricLoginEnabled');
 
       // Note: We keep FCM token, theme, and language preferences
       // as they are not user-specific and improve UX

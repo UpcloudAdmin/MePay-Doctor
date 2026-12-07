@@ -2,6 +2,7 @@ import { TouchableOpacity, StyleSheet, Text, View, TextInput, Animated } from "r
 import React, { useState, useEffect, useRef } from "react";
 import { useAppCommonDataProvider } from "../../navigation/AppCommonDataProvider";
 import { textScale } from "../../utils/responsiveStyle";
+import { FIELD_UNDERLINE_WIDTH, getFieldUnderlineColor } from "../../utils/fieldUnderline";
 
 const CommonInputBox = ({
   label,
@@ -43,14 +44,14 @@ const CommonInputBox = ({
 
   const labelColor = isFloating
     ? isDark
-      ? "#94A3B8"
+      ? "#A0A0A0"
       : "#94A3B8"
     : isDark
-    ? "#64748B"
+    ? "#8A8A8A"
     : "#94A3B8";
 
-  const textColor = isDark ? "#F8FAFC" : "#0F172A";
-  const lineBorderColor = isFocused ? "#0A84FF" : isDark ? "#475569" : "#CBD5E1";
+  const textColor = isDark ? "#FFFFFF" : "#0F172A";
+  const lineBorderColor = isFocused ? "#0A84FF" : getFieldUnderlineColor(colorScheme);
 
   return (
     <View style={{ marginBottom: 16, marginTop: 10, width: "100%", position: "relative", paddingTop: 18 }}>
@@ -78,7 +79,7 @@ const CommonInputBox = ({
       >
         <View
           style={{
-            borderBottomWidth: 1,
+            borderBottomWidth: FIELD_UNDERLINE_WIDTH,
             borderBottomColor: lineBorderColor,
             paddingBottom: 4,
             justifyContent: "center",

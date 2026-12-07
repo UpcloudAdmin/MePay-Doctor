@@ -18,9 +18,17 @@ import { appColors } from "../../utils/appColors";
 import { imagePath } from "../../utils/imagePath";
 import { useLocalization } from "../../providers/LocalizationProvider";
 import { useSelector } from "react-redux";
+import { useAppCommonDataProvider } from "../../navigation/AppCommonDataProvider";
 
 const YearCalendar = () => {
   const { t } = useLocalization();
+  const { colorScheme } = useAppCommonDataProvider() || {};
+  const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const isJustDark = colorScheme === "justDark";
+  const pageBg = isJustDark ? "#000000" : isDark ? "#1A1A1A" : "#FFFFFF";
+  const textColor = isDark ? "#FFFFFF" : appColors?.calBlack || "#000000";
+  const mutedText = isDark ? "#8A8A8A" : appColors?.googleTextColor;
+  const dividerColor = isDark ? "#3A3A3A" : "#E0E0E0";
   const { allYearsData, DAY, MONTH } = useYearData();
   const navigation = useNavigation();
   const scrollViewRef = React.useRef(null);
@@ -94,7 +102,8 @@ const YearCalendar = () => {
     return formattedPreviousDate;
   };
   return (
-    <ScreenWrapper>
+    <ScreenWrapper statusBarColor={pageBg}>
+      <View style={{ flex: 1, backgroundColor: pageBg }}>
       <View
         style={{
           flexDirection: "row",
@@ -102,7 +111,7 @@ const YearCalendar = () => {
           paddingHorizontal: 16,
           paddingVertical: 10,
           borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: "#E0E0E0",
+          borderBottomColor: dividerColor,
         }}
       >
         <TouchableOpacity
@@ -112,13 +121,13 @@ const YearCalendar = () => {
         >
           <Image
             source={imagePath.back}
-            style={{ width: 24, height: 24, resizeMode: "contain", marginRight: 8, tintColor: appColors?.calBlack || "#000000" }}
+            style={{ width: 24, height: 24, resizeMode: "contain", marginRight: 8, tintColor: textColor }}
           />
           <Text
             style={{
               fontSize: textScale(20),
               fontWeight: "700",
-              color: appColors?.calBlack || "#000000",
+              color: textColor,
             }}
           >
             {new Date().getFullYear()}
@@ -176,6 +185,7 @@ const YearCalendar = () => {
                                       style={{
                                         fontSize: textScale(40),
                                         fontWeight: "500",
+                                        color: textColor,
                                       }}
                                     >
                                       {item?.year}
@@ -189,7 +199,7 @@ const YearCalendar = () => {
                                           new Date().getMonth() === item.month - 1 &&
                                           new Date().getFullYear() === item.year
                                             ? "dodgerblue"
-                                            : null,
+                                            : textColor,
                                       }}
                                     >
                                       {MONTH[item.month - 1] + ""}
@@ -207,6 +217,7 @@ const YearCalendar = () => {
                                             style={{
                                               fontSize: textScale(13),
                                               fontWeight: "400",
+                                              color: textColor,
                                             }}
                                           >
                                             {item.charAt(0)}
@@ -262,7 +273,7 @@ const YearCalendar = () => {
                                                     position: "relative",
                                                     ...(isToday && {
                                                       borderWidth: 1.2,
-                                                      borderColor: appColors?.calBlack || "#000000",
+                                                      borderColor: textColor,
                                                       borderRadius: 8,
                                                     }),
                                                   }}
@@ -272,7 +283,7 @@ const YearCalendar = () => {
                                                       color: getHoliDay(
                                                         d?.dayOfWeek
                                                       )
-                                                        ? appColors?.googleTextColor
+                                                        ? mutedText
                                                         : moment(
                                                             d?.date
                                                           ).format(
@@ -280,7 +291,7 @@ const YearCalendar = () => {
                                                           ) ===
                                                           checkPerviousDate()
                                                         ? "red"
-                                                        : appColors?.calBlack,
+                                                        : textColor,
                                                       fontSize: textScale(13),
                                                       fontWeight: "400",
                                                     }}
@@ -305,6 +316,7 @@ const YearCalendar = () => {
             );
           })}
         </ScrollView>
+      </View>
       </View>
     </ScreenWrapper>
   );

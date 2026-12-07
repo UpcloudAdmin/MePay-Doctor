@@ -22,7 +22,7 @@ import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
 import { openSupportEmail } from "../../../utils/commonFunction";
 
 const ThemeChange = ({ navigation }) => {
-  const { colorScheme, setColorScheme, headerColor } = useAppCommonDataProvider();
+  const { colorScheme, changeTheme, headerColor } = useAppCommonDataProvider();
   const effectiveHeaderColor = headerColor || getTimeBasedHeaderColor();
   const { t } = useLocalization();
   const profileState = useSelector((store) => store?.profile?.profile || store?.getProfile || {});
@@ -62,21 +62,21 @@ const ThemeChange = ({ navigation }) => {
     setIsSwitchOnLight(true);
     setIsSwitchOnNight(false);
     setIsSwitchOnDark(false);
-    setColorScheme("light");
+    changeTheme("light");
   };
 
   const onToggleNightSwitch = () => {
     setIsSwitchOnLight(false);
     setIsSwitchOnNight(true);
     setIsSwitchOnDark(false);
-    setColorScheme("dark");
+    changeTheme("dark");
   };
 
   const onToggleDarkSwitch = () => {
     setIsSwitchOnLight(false);
     setIsSwitchOnNight(false);
     setIsSwitchOnDark(true);
-    setColorScheme("justDark");
+    changeTheme("justDark");
   };
 
   return (

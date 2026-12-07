@@ -36,13 +36,13 @@ const LanguageSelector = ({ navigation }) => {
     // Light mode reuses the live header color; on dark backgrounds the night
     // header color is too dark to read, so use the app brown instead.
     accent: isDark ? appColors.brown : effectiveHeaderColor,
-    screenBg: isJustDark ? "#09090B" : isDark ? "#0F172A" : "#F8FAFC",
-    cardBg: isJustDark ? "#18181B" : isDark ? "#1E293B" : "#FFFFFF",
+    screenBg: isJustDark ? "#000000" : isDark ? "#212121" : "#F8FAFC",
+    cardBg: isJustDark ? "#121212" : isDark ? "#2C2C2C" : "#FFFFFF",
     cardBgSelected: isDark ? "rgba(139, 113, 86, 0.22)" : "#F6EFE8",
-    cardBorder: isJustDark ? "#27272A" : isDark ? "#334155" : "#E7E0D8",
-    badgeBg: isJustDark ? "#27272A" : isDark ? "#334155" : "#F3EEE9",
+    cardBorder: isJustDark ? "#262626" : isDark ? "#3A3A3A" : "#E7E0D8",
+    badgeBg: isJustDark ? "#262626" : isDark ? "#3A3A3A" : "#F3EEE9",
     badgeText: isDark ? "#E5DCD3" : appColors.specialityColor,
-    title: isDark ? "#F8FAFC" : appColors.black,
+    title: isDark ? "#FFFFFF" : appColors.black,
     subtitle: isDark ? "#A8A29E" : "#7A6F66",
     radioBorder: isDark ? "#6B625B" : "#D5CABF",
   };

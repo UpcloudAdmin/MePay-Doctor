@@ -31,7 +31,9 @@ import { useIsFocused, useRoute } from "@react-navigation/native";
 import { AppStorage } from "../../../utils/mmkvStorage";
 import { BlurView } from "@react-native-community/blur";
 import RightButton from "../../../components/RightButton/RightButton";
+import CustomMessage from "../../../utils/CustomMessage";
 import { useLocalization } from "../../../providers/LocalizationProvider";
+import { FIELD_UNDERLINE_WIDTH, getFieldUnderlineColor } from "../../../utils/fieldUnderline";
 const ClinicProfile = ({ navigation }) => {
   const { colorScheme, headerColor, clinicServices, setClinicServices, clinicIssues, setClinicIssues } = useAppCommonDataProvider();
   const effectiveHeaderColor = headerColor || getTimeBasedHeaderColor();
@@ -48,6 +50,12 @@ const ClinicProfile = ({ navigation }) => {
   const [isNonPractising, setIsNonPractising] = useState(false);
   const googlePlacesRef = useRef(null);
   const [altContacts, setAltContacts] = useState([""]);
+  // Same phone rules as Personal Profile: primary number format + no repeated numbers
+  const [primaryContactError, setPrimaryContactError] = useState("");
+  const [altContactErrors, setAltContactErrors] = useState([]);
+  // Green tick: the API says the clinic's primary number is verified.
+  // Holds that verified number (10 digits) so editing to another number hides the tick.
+  const [verifiedPrimaryNumber, setVerifiedPrimaryNumber] = useState("");
   const [stdCode, setStdCode] = useState("");
   const [landline, setLandline] = useState("");
   const [showLandline, setShowLandline] = useState(false);
@@ -113,25 +121,31 @@ const ClinicProfile = ({ navigation }) => {
     if (profileArray.length > 0 && clinic < profileArray.length) {
       const selectedClinicData = profileArray[clinic];
       if (selectedClinicData) {
+        // Keep { _id, name } when the server sent an id, so Submit can send the id back
+        const keepIdAndName = (item, name) => {
+          const idVal = item?._id || item?.id;
+          return isObjectId(idVal) ? { _id: String(idVal), name } : name;
+        };
+
         const extractServiceNames = (arr) => {
           if (!Array.isArray(arr)) return [];
           return arr
-            .map((item) =>
-              typeof item === "object"
-                ? (item?.name || item?.dropdownName || item?.dropdownValue || item?.clinicServices || item?.service || item?.label || "")
-                : String(item)
-            )
+            .map((item) => {
+              if (typeof item !== "object" || item === null) return String(item ?? "");
+              const name = item?.name || item?.dropdownName || item?.dropdownValue || item?.clinicServices || item?.service || item?.label || "";
+              return name ? keepIdAndName(item, name) : "";
+            })
             .filter(Boolean);
         };
 
         const extractIssueNames = (arr) => {
           if (!Array.isArray(arr)) return [];
           return arr
-            .map((item) =>
-              typeof item === "object"
-                ? (item?.name || item?.dropdownName || item?.dropdownValue || item?.clinicIssue || item?.issue || item?.label || "")
-                : String(item)
-            )
+            .map((item) => {
+              if (typeof item !== "object" || item === null) return String(item ?? "");
+              const name = item?.name || item?.dropdownName || item?.dropdownValue || item?.clinicIssue || item?.issue || item?.label || "";
+              return name ? keepIdAndName(item, name) : "";
+            })
             .filter(Boolean);
         };
 
@@ -143,6 +157,10 @@ const ClinicProfile = ({ navigation }) => {
 
         const mobArray = selectedClinicData?.clinicContact?.mobile || (selectedClinicData?.contact ? [selectedClinicData.contact] : []);
         const primaryMob = mobArray?.[0] ? formatMobileNumber(String(mobArray[0])) : "";
+        const primaryDigits = String(primaryMob).replace(/\D/g, "").slice(-10);
+        setVerifiedPrimaryNumber(
+          primaryDigits && isClinicMobileVerified(selectedClinicData, primaryDigits) ? primaryDigits : ""
+        );
 
         const normalizeClinicType = (val) => {
           if (!val) return "Visiting";
@@ -212,6 +230,8 @@ const ClinicProfile = ({ navigation }) => {
         } else {
           setAltContacts([""]);
         }
+        setPrimaryContactError("");
+        setAltContactErrors([]);
 
         const rawLandlineArr = selectedClinicData?.clinicContact?.landline;
         let rawLandlineStr = "";
@@ -268,6 +288,9 @@ const ClinicProfile = ({ navigation }) => {
       setClinicId(null);
       setIsNonPractising(false);
       setAltContacts([""]);
+      setPrimaryContactError("");
+      setAltContactErrors([]);
+      setVerifiedPrimaryNumber("");
       setStdCode("");
       setLandline("");
       setShowLandline(false);
@@ -356,45 +379,198 @@ const ClinicProfile = ({ navigation }) => {
     return `₹ ${digits}`;
   };
 
-  const lookupServices = useSelector((itm) => itm?.lookup?.clinicServices?.data || []);
-  const lookupIssues = useSelector((itm) => itm?.lookup?.clinicIssues?.data || []);
+  const lookupServicesRaw = useSelector((itm) => itm?.lookup?.clinicServices?.data);
+  const lookupIssuesRaw = useSelector((itm) => itm?.lookup?.clinicIssues?.data);
 
+  const getEntryName = (entry) =>
+    typeof entry === "object" && entry !== null
+      ? (entry?.name || entry?.dropdownName || entry?.dropdownValue || entry?.clinicServices ||
+         entry?.clinicIssue || entry?.service || entry?.issue || entry?.label || entry?.value || "")
+      : String(entry ?? "");
+
+  /**
+   * Turns a selected service / issue (object, id or name) into a Mongo ObjectId.
+   * Returns null when no id can be found: the server only accepts ids, and
+   * sending a name is what caused "Cast to [ObjectId] failed".
+   */
   const resolveToObjectId = (item, lookupList) => {
     if (!item) return null;
     if (typeof item === "object") {
       const idVal = item?._id || item?.id;
-      if (idVal && idVal !== "objectId" && String(idVal).length === 24 && /^[0-9a-fA-F]{24}$/.test(String(idVal))) {
-        return String(idVal);
-      }
+      if (isObjectId(idVal)) return String(idVal);
+    } else if (isObjectId(item)) {
+      return String(item);
     }
-    const strVal = typeof item === "object"
-      ? (item?.name || item?.dropdownName || item?.dropdownValue || item?.service || item?.issue || item?.label || "")
-      : String(item);
+    const strVal = getEntryName(item).trim().toLowerCase();
+    if (!strVal) return null;
 
-    if (!strVal || strVal.trim() === "") return null;
-
-    if (Array.isArray(lookupList) && lookupList.length > 0) {
-      const matched = lookupList.find((entry) => {
-        const entryId = entry?._id || entry?.id;
-        const entryName = entry?.name || entry?.dropdownName || entry?.dropdownValue || entry?.service || entry?.issue || entry?.label || "";
-        return (
-          (entryName && entryName.toLowerCase() === strVal.toLowerCase()) ||
-          (entryId && String(entryId) === strVal)
-        );
-      });
-      if (matched) {
-        const matchId = matched?._id || matched?.id;
-        if (matchId && matchId !== "objectId" && String(matchId).length === 24 && /^[0-9a-fA-F]{24}$/.test(String(matchId))) {
-          return String(matchId);
-        }
-      }
-    }
-
-    return strVal;
+    const matched = toList(lookupList).find(
+      (entry) => getEntryName(entry).trim().toLowerCase() === strVal
+    );
+    const matchId = matched?._id || matched?.id;
+    return isObjectId(matchId) ? String(matchId) : null;
   };
 
-  const handleClinicProfile = () => {
+  // 10-digit Indian mobile, or "" if the value isn't a full number
+  const toTenDigit = (num) => {
+    let d = String(num ?? "").replace(/\D/g, "");
+    if (d.startsWith("91") && d.length === 12) d = d.substring(2);
+    return d.length === 10 ? d : "";
+  };
+
+  const DUPLICATE_PRIMARY_MSG = "This number is already the clinic contact number";
+  const DUPLICATE_CONTACT_MSG = "This number is already added";
+  const getContactDuplicateError = (list, index, primaryNumber) => {
+    const current = toTenDigit(list?.[index]);
+    if (!current) return "";
+    if (current === toTenDigit(primaryNumber)) return DUPLICATE_PRIMARY_MSG;
+    const repeated = (list || []).some((v, i) => i < index && toTenDigit(v) === current);
+    return repeated ? DUPLICATE_CONTACT_MSG : "";
+  };
+  const getAllContactDuplicateErrors = (list, primaryNumber) =>
+    (list || []).map((_, i) => getContactDuplicateError(list, i, primaryNumber));
+
+  const getPrimaryContactError = (value) => {
+    const digits = String(value || "").replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+    if (!digits) return "";
+    if (digits.length !== 10) return "Invalid format. Use +91 followed by 10 digits";
+    if (!/^[6-9]\d{9}$/.test(digits)) return "Please enter a valid Indian mobile number";
+    return "";
+  };
+
+  // Same as Personal Profile: an empty / half-typed row goes right away,
+  // a full number asks first (it's removed from the server on Submit).
+  // Mobile digits as the API takes them (no +91)
+  const toApiMobile = (val) => {
+    let digits = String(val ?? "").replace(/\D/g, "");
+    if (digits.length > 10 && digits.startsWith("91")) digits = digits.substring(2);
+    return digits.substring(0, 10);
+  };
+
+  const getCurrentClinicId = () => {
+    const obj = profileArray?.[clinic];
+    return obj?.clinicId || obj?._id || obj?.id || obj?.clinic_id || clinicId || null;
+  };
+
+  const [isDeletingContact, setIsDeletingContact] = useState(false);
+
+  // Same as Personal Profile: an empty row goes right away; a typed number asks
+  // first and is removed on the server at once through update-contact.
+  const deleteAltContact = (index) => {
+    if (isDeletingContact) return;
+    const current = (altContacts && altContacts.length > 0) ? altContacts : [""];
+    if (index < 0 || index >= current.length) return;
+    const removed = current[index];
+    const remaining = current.filter((_, i) => i !== index);
+    const nextList = remaining.length > 0 ? remaining : [""];
+
+    const applyLocal = () => {
+      setAltContacts(nextList);
+      setAltContactErrors(getAllContactDuplicateErrors(nextList, clinicData?.contact));
+    };
+
+    const targetClinicId = getCurrentClinicId();
+    if (!toApiMobile(removed) || !targetClinicId) {
+      // Nothing saved on the server for this row (or clinic not created yet)
+      markModified();
+      applyLocal();
+      return;
+    }
+
+    Alert.alert(
+      t("translation.deleteContact") || "Delete contact",
+      `${t("translation.deleteContactConfirm") || "Remove this number?"}\n${removed}`,
+      [
+        { text: t("translation.cancel") || "Cancel", style: "cancel" },
+        {
+          text: t("translation.delete") || "Delete",
+          style: "destructive",
+          onPress: () => {
+            const primary = toApiMobile(clinicData?.contact);
+            const values = [
+              ...(primary ? [primary] : []),
+              ...remaining.map(toApiMobile).filter((n) => n && n !== primary),
+            ];
+            setIsDeletingContact(true);
+            dispatch(updateContactHit({
+              type: "clinicMobile",
+              clinicId: targetClinicId,
+              values: [...new Set(values)],
+              silent: true,
+            }))
+              .unwrap()
+              .then(() => {
+                applyLocal();
+                CustomMessage("Contact number deleted", "success", "Deleted");
+              })
+              .catch((err) => {
+                Alert.alert(t("translation.error") || "Error", String(err || "Failed to delete contact"));
+              })
+              .finally(() => setIsDeletingContact(false));
+          },
+        },
+      ]
+    );
+  };
+
+  const deleteLandline = () => {
+    if (isDeletingContact) return;
+    const targetClinicId = getCurrentClinicId();
+    const savedLandline = profileArray?.[clinic]?.clinicContact?.landline;
+    const hasSaved = Array.isArray(savedLandline) ? savedLandline.some(Boolean) : Boolean(savedLandline);
+    if (!targetClinicId || !hasSaved) {
+      markModified();
+      setStdCode("");
+      setLandline("");
+      return;
+    }
+    Alert.alert(
+      t("translation.deleteContact") || "Delete contact",
+      `${t("translation.deleteContactConfirm") || "Remove this number?"}\n${stdCode ? stdCode + " - " : ""}${landline}`,
+      [
+        { text: t("translation.cancel") || "Cancel", style: "cancel" },
+        {
+          text: t("translation.delete") || "Delete",
+          style: "destructive",
+          onPress: () => {
+            setIsDeletingContact(true);
+            dispatch(updateContactHit({
+              type: "clinicLandline",
+              clinicId: targetClinicId,
+              values: [],
+              silent: true,
+            }))
+              .unwrap()
+              .then(() => {
+                setStdCode("");
+                setLandline("");
+                CustomMessage("Landline number deleted", "success", "Deleted");
+              })
+              .catch((err) => {
+                Alert.alert(t("translation.error") || "Error", String(err || "Failed to delete landline"));
+              })
+              .finally(() => setIsDeletingContact(false));
+          },
+        },
+      ]
+    );
+  };
+
+  const handleClinicProfile = async () => {
     const targetClinicObj = profileArray?.[clinic];
+
+    // Block submit on a bad primary number or repeated numbers
+    const primaryErr = getPrimaryContactError(clinicData?.contact);
+    const dupErrors = getAllContactDuplicateErrors(altContacts, clinicData?.contact);
+    setPrimaryContactError(primaryErr);
+    setAltContactErrors(dupErrors);
+    if (primaryErr || dupErrors.some(Boolean)) {
+      Alert.alert(
+        t("translation.error") || "Error",
+        primaryErr || dupErrors.find(Boolean)
+      );
+      return;
+    }
 
     const cleanMobileDigits = (val) => {
       if (!val) return "";
@@ -415,13 +591,33 @@ const ClinicProfile = ({ navigation }) => {
       ...cleanedAltMobiles,
     ];
 
-    const resolvedServices = (Array.isArray(clinicData?.services) ? clinicData.services : [])
-      .map((s) => resolveToObjectId(s, lookupServices))
-      .filter(Boolean);
+    // Lists of all services / issues (with ids). Fetch them now if they never loaded.
+    let servicesList = toList(lookupServicesRaw);
+    let issuesList = toList(lookupIssuesRaw);
+    try {
+      if (servicesList.length === 0) servicesList = toList(await dispatch(getClinicServicesHit()).unwrap());
+      if (issuesList.length === 0) issuesList = toList(await dispatch(getClinicIssuesHit()).unwrap());
+    } catch (e) {
+      console.log("Could not load services / issues list:", e);
+    }
 
-    const resolvedIssues = (Array.isArray(clinicData?.issues) ? clinicData.issues : [])
-      .map((i) => resolveToObjectId(i, lookupIssues))
-      .filter(Boolean);
+    const selectedServices = Array.isArray(clinicData?.services) ? clinicData.services : [];
+    const selectedIssues = Array.isArray(clinicData?.issues) ? clinicData.issues : [];
+    const resolvedServices = selectedServices.map((s) => resolveToObjectId(s, servicesList));
+    const resolvedIssues = selectedIssues.map((i) => resolveToObjectId(i, issuesList));
+
+    // Any item without an id: tell the user instead of sending a name the server rejects
+    const unmatched = [
+      ...selectedServices.filter((_, idx) => !resolvedServices[idx]),
+      ...selectedIssues.filter((_, idx) => !resolvedIssues[idx]),
+    ].map(getEntryName).filter(Boolean);
+    if (unmatched.length > 0) {
+      Alert.alert(
+        t("translation.error") || "Error",
+        `Please select these again from the list:\n\n${unmatched.join("\n")}`
+      );
+      return;
+    }
 
     let holidaysArray = [];
     if (Array.isArray(selectedDays)) {
@@ -446,9 +642,11 @@ const ClinicProfile = ({ navigation }) => {
     const latitude = parseFloat(clinicData?.lat) || parseFloat(targetClinicObj?.coordinates?.latitude) || 0;
     const longitude = parseFloat(clinicData?.lng) || parseFloat(targetClinicObj?.coordinates?.longitude) || 0;
 
+    // Empty STD + landline means the landline was removed: send [] (falling back to the
+    // saved landline here is why a deleted landline kept coming back)
     const landlineEntry = (stdCode || landline)
       ? [`${stdCode ? stdCode.trim() + "-" : ""}${landline.trim()}`]
-      : (Array.isArray(targetClinicObj?.clinicContact?.landline) ? targetClinicObj.clinicContact.landline : []);
+      : [];
 
     const payload = {
       ...(targetClinicObj || {}),
@@ -465,6 +663,7 @@ const ClinicProfile = ({ navigation }) => {
         mobile: allMobiles,
         landline: landlineEntry,
       },
+      landline: landlineEntry[0] || "",
       contact: allMobiles[0] || "",
       mobileNumber: allMobiles[0] || "",
       clinicServices: resolvedServices,
@@ -480,26 +679,30 @@ const ClinicProfile = ({ navigation }) => {
     console.log("🌐 Submit Clinic Profile Payload (Pure Dynamic):", payload);
 
     if (targetClinicId) {
-      // Call update-contact API for clinicMobile
+      // Background contact sync: silent, so only the Submit result shows an alert
+      // (these used to pop their own "success" alerts too)
       dispatch(updateContactHit({
         type: "clinicMobile",
         clinicId: targetClinicId,
         values: allMobiles || [],
+        silent: true,
       }));
 
-      // Call update-contact API for clinicLandline
       const cleanLandlines = (stdCode || landline)
         ? [`${stdCode ? stdCode.trim() : ""}${landline.trim()}`.replace(/\D/g, "")]
-        : (Array.isArray(landlineEntry) ? landlineEntry.map(l => String(l).replace(/\D/g, "")).filter(Boolean) : []);
+        : [];
 
       dispatch(updateContactHit({
         type: "clinicLandline",
         clinicId: targetClinicId,
         values: cleanLandlines,
+        silent: true,
       }));
     }
 
-    dispatch(SubmitClinicProfileHit(payload)).then(() => {
+    dispatch(SubmitClinicProfileHit(payload)).then((result) => {
+      // Failed submit already showed its error; keep the form editable
+      if (result?.meta?.requestStatus !== "fulfilled") return;
       if (setClinicServices) setClinicServices(null);
       if (setClinicIssues) setClinicIssues(null);
       delete isClinicInitialized.current[clinic];
@@ -834,7 +1037,7 @@ const ClinicProfile = ({ navigation }) => {
           >
             <Text
               style={{
-                color: colorScheme === "light" ? "#94A3B8" : "#94A3B8",
+                color: colorScheme === "light" ? "#94A3B8" : "#A0A0A0",
                 fontSize: textScale(12),
                 fontWeight: "500",
                 marginBottom: 2,
@@ -844,9 +1047,9 @@ const ClinicProfile = ({ navigation }) => {
             </Text>
             <View
               style={{
-                borderBottomWidth: 1,
+                borderBottomWidth: FIELD_UNDERLINE_WIDTH,
                 borderBottomColor:
-                  colorScheme === "light" ? "#CBD5E1" : "#475569",
+                  getFieldUnderlineColor(colorScheme),
                 paddingBottom: 4,
                 flexDirection: "row",
                 justifyContent: "space-between",
@@ -859,7 +1062,7 @@ const ClinicProfile = ({ navigation }) => {
                   color:
                     colorScheme === "light"
                       ? "#0F172A"
-                      : "#F8FAFC",
+                      : "#FFFFFF",
                   fontSize: textScale(16),
                   fontWeight: "600",
                 }}
@@ -904,7 +1107,7 @@ const ClinicProfile = ({ navigation }) => {
                 style={{
                   width: "90%",
                   backgroundColor:
-                    colorScheme === "light" ? "#FFFFFF" : "#1E293B",
+                    colorScheme === "light" ? "#FFFFFF" : "#2C2C2C",
                   borderRadius: 14,
                   padding: 20,
                   elevation: 5,
@@ -923,7 +1126,7 @@ const ClinicProfile = ({ navigation }) => {
                     paddingBottom: 12,
                     borderBottomWidth: 1,
                     borderBottomColor:
-                      colorScheme === "light" ? "#E2E8F0" : "#334155",
+                      colorScheme === "light" ? "#E2E8F0" : "#3A3A3A",
                     marginBottom: 8,
                   }}
                 >
@@ -946,7 +1149,7 @@ const ClinicProfile = ({ navigation }) => {
                         fontSize: 20,
                         fontWeight: "600",
                         color:
-                          colorScheme === "light" ? "#64748B" : "#94A3B8",
+                          colorScheme === "light" ? "#64748B" : "#A0A0A0",
                       }}
                     >
                       ✕
@@ -971,7 +1174,7 @@ const ClinicProfile = ({ navigation }) => {
                         paddingHorizontal: 8,
                         borderBottomWidth: 1,
                         borderBottomColor:
-                          colorScheme === "light" ? "#F1F5F9" : "#334155",
+                          colorScheme === "light" ? "#F1F5F9" : "#3A3A3A",
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
@@ -1019,7 +1222,7 @@ const ClinicProfile = ({ navigation }) => {
 
           <View style={{ width: '100%', marginTop: 10, marginBottom: 10 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <Text style={{ color: colorScheme === "light" ? "#94A3B8" : "#94A3B8", fontSize: textScale(12), fontWeight: "500" }}>
+              <Text style={{ color: colorScheme === "light" ? "#94A3B8" : "#A0A0A0", fontSize: textScale(12), fontWeight: "500" }}>
                 Clinic Address*
               </Text>
               <TouchableOpacity
@@ -1041,8 +1244,8 @@ const ClinicProfile = ({ navigation }) => {
               onPress={() => navigation.navigate("WriteAddress", { address: { homeAddress: clinicData?.address || "" } })}
               style={{
                 width: '100%',
-                borderBottomWidth: 1,
-                borderBottomColor: colorScheme === 'light' ? '#CBD5E1' : '#475569',
+                borderBottomWidth: FIELD_UNDERLINE_WIDTH,
+                borderBottomColor: getFieldUnderlineColor(colorScheme),
                 paddingBottom: 6,
                 paddingTop: 2,
                 minHeight: 36,
@@ -1055,7 +1258,7 @@ const ClinicProfile = ({ navigation }) => {
                   fontWeight: "600",
                   paddingLeft: 3,
                   color: clinicData?.address
-                    ? (colorScheme === 'light' ? '#0F172A' : '#F8FAFC')
+                    ? (colorScheme === 'light' ? '#0F172A' : '#FFFFFF')
                     : (colorScheme === 'light' ? '#9CA3AF' : '#888888'),
                 }}
                 numberOfLines={3}
@@ -1070,7 +1273,7 @@ const ClinicProfile = ({ navigation }) => {
                 style={{
                   fontSize: textScale(12),
                   fontWeight: "500",
-                  color: colorScheme === "light" ? "#94A3B8" : "#94A3B8",
+                  color: colorScheme === "light" ? "#94A3B8" : "#A0A0A0",
                   marginBottom: 2,
                 }}
               >
@@ -1080,30 +1283,34 @@ const ClinicProfile = ({ navigation }) => {
               {/* Primary Contact Number (Full Width) */}
               <View
                 style={{
-                  borderBottomWidth: 1,
-                  borderBottomColor: colorScheme === "light" ? "#CBD5E1" : "#475569",
+                  borderBottomWidth: FIELD_UNDERLINE_WIDTH,
+                  borderBottomColor: getFieldUnderlineColor(colorScheme),
                   paddingBottom: 4,
                   marginTop: 4,
                   minHeight: 36,
-                  justifyContent: "center",
+                  flexDirection: "row",
+                  alignItems: "center",
                 }}
               >
                 <TextInput
                   inputAccessoryViewID="appKeyboardToolbar"
                   style={{
                     fontSize: textScale(16),
-                    color: colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                    color: colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                     fontWeight: "600",
                     paddingLeft: 3,
                     paddingVertical: 0,
                     margin: 0,
                     includeFontPadding: false,
+                    flex: 1,
                   }}
                   value={clinicData?.contact || ""}
                   onChangeText={(e) => {
                     markModified();
                     const formatted = formatMobileNumber(e);
                     setClinicData((prev) => ({ ...prev, contact: formatted }));
+                    setPrimaryContactError(getPrimaryContactError(formatted));
+                    setAltContactErrors(getAllContactDuplicateErrors(altContacts, formatted));
                   }}
                   placeholder="Clinic Mobile Number"
                   placeholderTextColor="#9E9E9E"
@@ -1111,7 +1318,39 @@ const ClinicProfile = ({ navigation }) => {
                   maxLength={15}
                   returnKeyType="done"
                 />
+                {/* Same green tick as the verified email on Personal Profile */}
+                {Boolean(verifiedPrimaryNumber) &&
+                  String(clinicData?.contact || "").replace(/\D/g, "").slice(-10) === verifiedPrimaryNumber && (
+                  <View
+                    accessibilityLabel="Clinic number verified"
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      backgroundColor: "#22C55E",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginLeft: 8,
+                    }}
+                  >
+                    <Svg width={14} height={14} viewBox="0 0 24 24">
+                      <Path
+                        d="M5 12.5l4.5 4.5L19 7.5"
+                        stroke="#FFF"
+                        strokeWidth={3}
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </View>
+                )}
               </View>
+              {primaryContactError ? (
+                <Text style={{ color: "#FF3B30", fontSize: textScale(12), marginTop: 4 }}>
+                  {primaryContactError}
+                </Text>
+              ) : null}
 
               {/* Dynamic Alternate Mobile Contacts (Matching PersonalProfile exact font size, weight & 65% width) */}
               {(() => {
@@ -1122,8 +1361,8 @@ const ClinicProfile = ({ navigation }) => {
                   const canAddMore = contacts.length < 3;
 
                   return (
+                    <React.Fragment key={index}>
                     <View
-                      key={index}
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
@@ -1135,9 +1374,21 @@ const ClinicProfile = ({ navigation }) => {
                         <TouchableOpacity
                           activeOpacity={0.7}
                           onPress={() => {
-                            markModified();
                             let list = [...contacts];
                             if (list.length >= 3) return;
+                            if (!toTenDigit(list[list.length - 1])) {
+                              Alert.alert(
+                                "Add contact",
+                                "Please enter a valid number before adding another contact."
+                              );
+                              return;
+                            }
+                            const dupErrors = getAllContactDuplicateErrors(list, clinicData?.contact);
+                            if (dupErrors.some(Boolean)) {
+                              setAltContactErrors(dupErrors);
+                              return;
+                            }
+                            markModified();
                             list.push("");
                             setAltContacts(list);
                           }}
@@ -1165,8 +1416,8 @@ const ClinicProfile = ({ navigation }) => {
                       <View
                         style={{
                           width: "65%",
-                          borderBottomWidth: 1,
-                          borderBottomColor: colorScheme === "light" ? "#CBD5E1" : "#475569",
+                          borderBottomWidth: FIELD_UNDERLINE_WIDTH,
+                          borderBottomColor: getFieldUnderlineColor(colorScheme),
                           paddingBottom: 4,
                           minHeight: 36,
                           justifyContent: "center",
@@ -1176,7 +1427,7 @@ const ClinicProfile = ({ navigation }) => {
                           inputAccessoryViewID="appKeyboardToolbar"
                           style={{
                             fontSize: textScale(16),
-                            color: colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                            color: colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                             fontWeight: "600",
                             paddingLeft: 3,
                             paddingVertical: 0,
@@ -1190,6 +1441,7 @@ const ClinicProfile = ({ navigation }) => {
                             let list = [...contacts];
                             list[index] = formatted;
                             setAltContacts(list);
+                            setAltContactErrors(getAllContactDuplicateErrors(list, clinicData?.contact));
                           }}
                           placeholder={index === 0 ? "+91 Contact Number" : `+91 Contact ${index + 1}`}
                           placeholderTextColor="#9E9E9E"
@@ -1199,15 +1451,11 @@ const ClinicProfile = ({ navigation }) => {
                         />
                       </View>
 
-                      {index > 0 ? (
+                      {index > 0 || (contactValue && String(contactValue).trim()) ? (
                         <TouchableOpacity
                           activeOpacity={0.7}
-                          onPress={() => {
-                            markModified();
-                            let list = [...contacts];
-                            list.splice(index, 1);
-                            setAltContacts(list);
-                          }}
+                          hitSlop={8}
+                          onPress={() => deleteAltContact(index)}
                           style={{
                             marginLeft: 10,
                             padding: 4,
@@ -1233,6 +1481,21 @@ const ClinicProfile = ({ navigation }) => {
                         <View style={{ width: 32 }} />
                       )}
                     </View>
+                    {altContactErrors?.[index] ? (
+                      <Text
+                        style={{
+                          color: "#FF3B30",
+                          fontSize: textScale(12),
+                          marginTop: 4,
+                          width: "65%",
+                          alignSelf: "flex-end",
+                          marginRight: 32,
+                        }}
+                      >
+                        {altContactErrors[index]}
+                      </Text>
+                    ) : null}
+                    </React.Fragment>
                   );
                 });
               })()}
@@ -1257,8 +1520,8 @@ const ClinicProfile = ({ navigation }) => {
                   <View
                     style={{
                       width: 60,
-                      borderBottomWidth: 1,
-                      borderBottomColor: colorScheme === "light" ? "#CBD5E1" : "#475569",
+                      borderBottomWidth: FIELD_UNDERLINE_WIDTH,
+                      borderBottomColor: getFieldUnderlineColor(colorScheme),
                       paddingBottom: 4,
                       minHeight: 36,
                       justifyContent: "center",
@@ -1269,7 +1532,7 @@ const ClinicProfile = ({ navigation }) => {
                       inputAccessoryViewID="appKeyboardToolbar"
                       style={{
                         fontSize: textScale(16),
-                        color: colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                        color: colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                         fontWeight: "600",
                         textAlign: "center",
                         width: "100%",
@@ -1296,7 +1559,7 @@ const ClinicProfile = ({ navigation }) => {
                     style={{
                       fontSize: textScale(18),
                       fontWeight: "400",
-                      color: colorScheme === "light" ? "#64748B" : "#94A3B8",
+                      color: colorScheme === "light" ? "#64748B" : "#A0A0A0",
                       marginHorizontal: 8,
                       includeFontPadding: false,
                     }}
@@ -1308,8 +1571,8 @@ const ClinicProfile = ({ navigation }) => {
                   <View
                     style={{
                       flex: 1,
-                      borderBottomWidth: 1,
-                      borderBottomColor: colorScheme === "light" ? "#CBD5E1" : "#475569",
+                      borderBottomWidth: FIELD_UNDERLINE_WIDTH,
+                      borderBottomColor: getFieldUnderlineColor(colorScheme),
                       paddingBottom: 4,
                       minHeight: 36,
                       justifyContent: "center",
@@ -1319,7 +1582,7 @@ const ClinicProfile = ({ navigation }) => {
                       inputAccessoryViewID="appKeyboardToolbar"
                       style={{
                         fontSize: textScale(16),
-                        color: colorScheme === "light" ? "#0F172A" : "#F8FAFC",
+                        color: colorScheme === "light" ? "#0F172A" : "#FFFFFF",
                         fontWeight: "600",
                         textAlign: "left",
                         paddingLeft: 3,
@@ -1347,11 +1610,9 @@ const ClinicProfile = ({ navigation }) => {
                 {(Boolean(stdCode) || Boolean(landline)) ? (
                   <TouchableOpacity
                     activeOpacity={0.7}
-                    onPress={() => {
-                      markModified();
-                      setStdCode("");
-                      setLandline("");
-                    }}
+                    disabled={isDeletingContact}
+                    hitSlop={8}
+                    onPress={deleteLandline}
                     style={{
                       marginLeft: 10,
                       padding: 4,
@@ -1480,6 +1741,7 @@ const ClinicProfile = ({ navigation }) => {
 
           <RightButton
             title="Submit"
+            backgroundColor="#16A34A"
             onPress={() => {
               if (isAllClinicFieldsFilled()) {
                 handleClinicProfile();
@@ -1492,6 +1754,20 @@ const ClinicProfile = ({ navigation }) => {
       <KeyboardToolbar />
     </ScreenWrapper>
   );
+};
+
+// 24-char hex Mongo ObjectId
+const isObjectId = (val) => /^[0-9a-fA-F]{24}$/.test(String(val ?? ""));
+
+// The dropdown API may return the array directly or wrapped in an object
+const toList = (data) => {
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === "object") {
+    const inner = data.dropdownData || data.dropdownValues || data.data;
+    if (Array.isArray(inner)) return inner;
+    if (inner && typeof inner === "object") return toList(inner);
+  }
+  return [];
 };
 
 const getList = (array) => {
@@ -1530,3 +1806,36 @@ const getIssuesList = (array) => {
 export default ClinicProfile;
 
 const styles = StyleSheet.create({});
+
+// True when the clinic data from the API marks this mobile (10 digits) as verified.
+// Accepts a clinic-level flag or a per-number list, whichever the API sends.
+const isClinicMobileVerified = (clinicObj, tenDigit) => {
+  if (!clinicObj || !tenDigit) return false;
+  const contact = clinicObj?.clinicContact || {};
+  const flags = [
+    contact?.isMobileVerified,
+    contact?.mobileVerified,
+    contact?.isVerified,
+    contact?.verified?.mobile,
+    contact?.verified === true ? true : undefined,
+    clinicObj?.isMobileVerified,
+    clinicObj?.mobileVerified,
+    clinicObj?.isContactVerified,
+    clinicObj?.contactVerified,
+    clinicObj?.verified?.mobile,
+  ];
+  if (flags.some((v) => v === true || v === "true")) return true;
+
+  // Per-number form, e.g. clinicContact.mobile: [{ number, isVerified }] or verifiedMobiles: ["98..."]
+  const toDigits = (v) => String(v ?? "").replace(/\D/g, "").slice(-10);
+  const entries = Array.isArray(contact?.mobile) ? contact.mobile : [];
+  const entryVerified = entries.some(
+    (m) =>
+      m && typeof m === "object" &&
+      toDigits(m?.number ?? m?.mobile ?? m?.value) === tenDigit &&
+      (m?.isVerified === true || m?.verified === true)
+  );
+  if (entryVerified) return true;
+  const verifiedList = contact?.verifiedMobiles || clinicObj?.verifiedMobiles;
+  return Array.isArray(verifiedList) && verifiedList.some((n) => toDigits(n) === tenDigit);
+};

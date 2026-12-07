@@ -29,6 +29,8 @@ const WeekelyCalendar = () => {
   const { t } = useLocalization();
   const [selectedDate, setSelectedDate] = useState(new Date());
   const backgroundColor = effectiveHeaderColor; // Dynamic header background color
+  const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const pageBg = colorScheme === "justDark" ? "#000000" : isDark ? "#1A1A1A" : "#FFFFFF";
 
   const daysAbbreviation = ["S", "M", "T", "W", "T", "F", "S"];
   const excludeDays = [3, 5]; // Exclude Monday and Wednesday
@@ -94,7 +96,8 @@ const WeekelyCalendar = () => {
 
   return (
     <ScreenWrapper statusBarColor={backgroundColor}>
-      <ScrollView style={styles.scrollView} contentContainerStyle={{ width: '100%', alignItems: 'stretch' }}>
+      <View style={{ flex: 1, backgroundColor: pageBg }}>
+        {/* Header + week strip stay fixed under the status bar; only the slots scroll */}
         {/* Header */}
         <View
           style={[styles.headerContainer, { backgroundColor: backgroundColor }]}
@@ -115,14 +118,11 @@ const WeekelyCalendar = () => {
                 navigation?.navigate("WeekelyCalendar");
               }}
             >
-              <Image source={imagePath.circle} style={{ width: 24, height: 24 }} resizeMode="contain" />
+              <Image source={imagePath.circle} style={{ width: 24, height: 24, tintColor: "#FFFFFF" }} resizeMode="contain" />
             </TouchableOpacity>
             <Image
-              tintColor={
-                colorScheme === "light" ? appColors?.white : appColors?.black
-              }
               source={imagePath.calendar}
-              style={{ width: 24, height: 24 }}
+              style={{ width: 24, height: 24, tintColor: "#FFFFFF" }}
               resizeMode="contain"
             />
           </View>
@@ -179,6 +179,10 @@ const WeekelyCalendar = () => {
           </View>
         </View>
 
+        <ScrollView
+          style={[styles.scrollView, { backgroundColor: pageBg }]}
+          contentContainerStyle={{ width: '100%', alignItems: 'stretch', paddingBottom: 24 }}
+        >
         {/* Clinic Name Dropdown Selector */}
         <View style={styles.clinicSelectorContainer}>
           <Text style={styles.clinicSelectorText}>{clinicName}</Text>
@@ -191,6 +195,7 @@ const WeekelyCalendar = () => {
           data={weekData?.morningSlot}
           isLoading={weekIsLoading}
           isError={weekIsError}
+          colorScheme={colorScheme}
         />
 
         <SlotCard
@@ -198,20 +203,32 @@ const WeekelyCalendar = () => {
           data={weekData?.afternoonSlot}
           isLoading={weekIsLoading}
           isError={weekIsError}
+          colorScheme={colorScheme}
         />
         <SlotCard
           title={"Evening"}
           data={weekData?.eveningSlot}
           isLoading={weekIsLoading}
           isError={weekIsError}
+          colorScheme={colorScheme}
         />
-      </ScrollView>
+        </ScrollView>
+      </View>
     </ScreenWrapper>
   );
 };
 
 const SlotCard = (props) => {
-  const { data, title, isLoading, isError } = props;
+  const { data, title, isLoading, isError, colorScheme } = props;
+  const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const isJustDark = colorScheme === "justDark";
+  const theme = {
+    title: isDark ? "#FFFFFF" : "#000000",
+    emptyBg: isJustDark ? "#121212" : isDark ? "#2C2C2C" : "#F5F5F5",
+    emptyText: isDark ? "#A0A0A0" : "#999999",
+    errorBg: isDark ? "rgba(211, 47, 47, 0.18)" : "#FFEBEE",
+    errorText: isDark ? "#FF8A80" : "#D32F2F",
+  };
 
   const displayData = data && data.length > 0 ? data : [];
 
@@ -256,14 +273,14 @@ const SlotCard = (props) => {
 
   return (
     <View style={styles.slotCardContainer}>
-      <Text style={styles.slotCardTitle}>{title}</Text>
+      <Text style={[styles.slotCardTitle, { color: theme.title }]}>{title}</Text>
 
       {/* Show loading state */}
       {isLoading ? (
         <CustomLoader visible={true} />
       ) : isError ? (
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>Error loading appointments</Text>
+        <View style={[styles.errorContainer, { backgroundColor: theme.errorBg }]}>
+          <Text style={[styles.errorText, { color: theme.errorText }]}>Error loading appointments</Text>
         </View>
       ) : displayData?.length ? (
         displayData?.map((item, index) => {
@@ -336,8 +353,8 @@ const SlotCard = (props) => {
           );
         })
       ) : (
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>No appointments scheduled</Text>
+        <View style={[styles.emptyContainer, { backgroundColor: theme.emptyBg }]}>
+          <Text style={[styles.emptyText, { color: theme.emptyText }]}>No appointments scheduled</Text>
         </View>
       )}
     </View>

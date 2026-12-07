@@ -273,7 +273,6 @@ const ShimmerLoader: React.FC<ShimmerLoaderProps> = ({
 
   const content = (
     <View style={[styles.container, { paddingTop: topPadding }]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       {renderContent()}
     </View>
   );

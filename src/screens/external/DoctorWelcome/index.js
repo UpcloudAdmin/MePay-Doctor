@@ -25,7 +25,7 @@ const DoctorWelcome = ({ navigation }) => {
 
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === 'light' ? appColors?.white : 'black'}
+      statusBarColor={colorScheme === 'light' ? appColors?.white : appColors?.black}
     >
       <ScrollView
         contentContainerStyle={{

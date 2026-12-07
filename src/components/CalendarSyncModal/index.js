@@ -317,7 +317,7 @@ const CalendarSyncModal = ({
               style={[
                 styles.modalCard,
                 {
-                  backgroundColor: isDarkMode ? "#1E293B" : "#FFFFFF",
+                  backgroundColor: isDarkMode ? "#2C2C2C" : "#FFFFFF",
                   borderColor: isDarkMode
                     ? "rgba(255, 255, 255, 0.12)"
                     : "rgba(0, 0, 0, 0.08)",
@@ -347,7 +347,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.modalSubtitle,
-                        { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                        { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                       ]}
                       numberOfLines={2}
                     >
@@ -368,7 +368,7 @@ const CalendarSyncModal = ({
                     },
                   ]}
                 >
-                  <CloseIcon size={16} color={isDarkMode ? "#CBD5E1" : "#475569"} />
+                  <CloseIcon size={16} color={isDarkMode ? "#D4D4D4" : "#475569"} />
                 </TouchableOpacity>
               </View>
 
@@ -426,7 +426,7 @@ const CalendarSyncModal = ({
                       <Text
                         style={[
                           styles.optionTitle,
-                          { color: isDarkMode ? "#F8FAFC" : "#0F172A" },
+                          { color: isDarkMode ? "#FFFFFF" : "#0F172A" },
                         ]}
                       >
                         Google / Phone Calendar
@@ -438,7 +438,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionDesc,
-                        { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                        { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                       ]}
                     >
                       Sync appointments & schedule directly to your Android calendar
@@ -447,7 +447,7 @@ const CalendarSyncModal = ({
                   {syncingType === "google" ? (
                     <ActivityIndicator size="small" color="#EA4335" />
                   ) : (
-                    <ChevronIcon size={18} color={isDarkMode ? "#64748B" : "#94A3B8"} />
+                    <ChevronIcon size={18} color={isDarkMode ? "#8A8A8A" : "#94A3B8"} />
                   )}
                 </TouchableOpacity>
               ) : (
@@ -481,7 +481,7 @@ const CalendarSyncModal = ({
                       <Text
                         style={[
                           styles.optionTitle,
-                          { color: isDarkMode ? "#F8FAFC" : "#0F172A" },
+                          { color: isDarkMode ? "#FFFFFF" : "#0F172A" },
                         ]}
                       >
                         Apple Calendar (iOS)
@@ -493,7 +493,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionDesc,
-                        { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                        { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                       ]}
                     >
                       Sync doctor appointments & clinic sessions on iOS
@@ -502,7 +502,7 @@ const CalendarSyncModal = ({
                   {syncingType === "apple" ? (
                     <ActivityIndicator size="small" color="#000000" />
                   ) : (
-                    <ChevronIcon size={18} color={isDarkMode ? "#64748B" : "#94A3B8"} />
+                    <ChevronIcon size={18} color={isDarkMode ? "#8A8A8A" : "#94A3B8"} />
                   )}
                 </TouchableOpacity>
               )}
@@ -536,7 +536,7 @@ const CalendarSyncModal = ({
                   <Text
                     style={[
                       styles.optionTitle,
-                      { color: isDarkMode ? "#F8FAFC" : "#0F172A" },
+                      { color: isDarkMode ? "#FFFFFF" : "#0F172A" },
                     ]}
                   >
                     Export Schedule File (.ics)
@@ -544,7 +544,7 @@ const CalendarSyncModal = ({
                   <Text
                     style={[
                       styles.optionDesc,
-                      { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                      { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                     ]}
                   >
                     Open with Google Calendar, Outlook, Apple Calendar or share
@@ -553,7 +553,7 @@ const CalendarSyncModal = ({
                 {syncingType === "ics" ? (
                   <ActivityIndicator size="small" color="#059669" />
                 ) : (
-                  <ChevronIcon size={18} color={isDarkMode ? "#64748B" : "#94A3B8"} />
+                  <ChevronIcon size={18} color={isDarkMode ? "#8A8A8A" : "#94A3B8"} />
                 )}
               </TouchableOpacity>
 
@@ -588,7 +588,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionTitle,
-                        { color: isDarkMode ? "#F8FAFC" : "#0F172A" },
+                        { color: isDarkMode ? "#FFFFFF" : "#0F172A" },
                       ]}
                     >
                       Share Calendar Link
@@ -596,13 +596,13 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionDesc,
-                        { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                        { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                       ]}
                     >
                       Share calendar schedule details via WhatsApp, SMS or Email
                     </Text>
                   </View>
-                  <ChevronIcon size={18} color={isDarkMode ? "#64748B" : "#94A3B8"} />
+                  <ChevronIcon size={18} color={isDarkMode ? "#8A8A8A" : "#94A3B8"} />
                 </TouchableOpacity>
               ) : (
                 /* iOS Option 3: Google Calendar */
@@ -634,7 +634,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionTitle,
-                        { color: isDarkMode ? "#F8FAFC" : "#0F172A" },
+                        { color: isDarkMode ? "#FFFFFF" : "#0F172A" },
                       ]}
                     >
                       Google Calendar
@@ -642,7 +642,7 @@ const CalendarSyncModal = ({
                     <Text
                       style={[
                         styles.optionDesc,
-                        { color: isDarkMode ? "#94A3B8" : "#64748B" },
+                        { color: isDarkMode ? "#A0A0A0" : "#64748B" },
                       ]}
                     >
                       Sync appointments & schedule on Google Calendar & Web
@@ -651,7 +651,7 @@ const CalendarSyncModal = ({
                   {syncingType === "google" ? (
                     <ActivityIndicator size="small" color="#EA4335" />
                   ) : (
-                    <ChevronIcon size={18} color={isDarkMode ? "#64748B" : "#94A3B8"} />
+                    <ChevronIcon size={18} color={isDarkMode ? "#8A8A8A" : "#94A3B8"} />
                   )}
                 </TouchableOpacity>
               )}

@@ -32,6 +32,13 @@ const ServicesScreen = ({ navigation }) => {
   const [isSwitchOnChat, setIsSwitchOnChat] = useState(false);
   const onToggleSwitchChat = () => setIsSwitchOnChat(!isSwitchOnChat);
   const { colorScheme, headerColor } = useAppCommonDataProvider();
+  const getProfileData = useSelector(
+    (store) => store?.getProfile?.data || store?.profile?.profile?.data
+  );
+  const profileImageSource = useMemo(
+    () => getProfileImageSource(getProfileData),
+    [getProfileData]
+  );
   const effectiveHeaderColor = headerColor || appColors?.brown;
   const [appVersion, setAppVersion] = useState("v 1.0"); // Default version
 

@@ -143,14 +143,14 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
               onPress={handleClose}
               style={[
                 styles.closeButton,
-                { backgroundColor: isDark ? '#374151' : '#F3F4F6' },
+                { backgroundColor: isDark ? '#3A3A3A' : '#F3F4F6' },
               ]}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text
                 style={[
                   styles.closeButtonText,
-                  { color: isDark ? '#9CA3AF' : '#6B7280' },
+                  { color: isDark ? '#A0A0A0' : '#6B7280' },
                 ]}
               >
                 ✕
@@ -180,7 +180,7 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
             <Text
               style={[
                 styles.modalTitle,
-                { color: isDark ? '#F9FAFB' : '#111827' },
+                { color: isDark ? '#FFFFFF' : '#111827' },
               ]}
             >
               Rate MePay Doctor
@@ -188,7 +188,7 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
             <Text
               style={[
                 styles.modalSubtitle,
-                { color: isDark ? '#9CA3AF' : '#6B7280' },
+                { color: isDark ? '#A0A0A0' : '#6B7280' },
               ]}
             >
               How was your experience using the app?{'\n'}Tap a star to rate us.
@@ -241,9 +241,9 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
                 style={[
                   styles.feedbackInput,
                   {
-                    backgroundColor: isDark ? '#374151' : '#F9FAFB',
+                    backgroundColor: isDark ? '#3A3A3A' : '#F9FAFB',
                     borderColor: isDark ? '#4B5563' : '#E5E7EB',
-                    color: isDark ? '#F9FAFB' : '#111827',
+                    color: isDark ? '#FFFFFF' : '#111827',
                   },
                 ]}
                 placeholder={
@@ -251,7 +251,7 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
                     ? 'What did you like the most? (Optional)'
                     : 'Tell us how we can improve... (Optional)'
                 }
-                placeholderTextColor={isDark ? '#9CA3AF' : '#9CA3AF'}
+                placeholderTextColor={isDark ? '#A0A0A0' : '#9CA3AF'}
                 value={feedback}
                 onChangeText={setFeedback}
                 multiline
@@ -296,7 +296,7 @@ const RateUsModal = ({ visible, onClose, onSubmit }) => {
               <Text
                 style={[
                   styles.cancelButtonText,
-                  { color: isDark ? '#9CA3AF' : '#6B7280' },
+                  { color: isDark ? '#A0A0A0' : '#6B7280' },
                 ]}
               >
                 Maybe Later

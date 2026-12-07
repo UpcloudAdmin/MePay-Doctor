@@ -376,7 +376,7 @@ const Waitlist = ({ navigation, route }) => {
 
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === 'light' ? appColors?.white : 'black'}
+      statusBarColor={colorScheme === 'light' ? appColors?.white : appColors?.black}
     >
       <ScrollView
         contentContainerStyle={styles.scrollViewContent}

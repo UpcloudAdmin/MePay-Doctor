@@ -70,7 +70,7 @@ const ListItems = ({ name, data }) => {
             alignItems: "center",
             paddingVertical: 10,
             borderBottomWidth: 0.8,
-            borderBottomColor: isLight ? "#E5E7EB" : "#374151",
+            borderBottomColor: isLight ? "#E5E7EB" : "#3A3A3A",
           }}
         >
           <Text

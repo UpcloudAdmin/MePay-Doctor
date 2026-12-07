@@ -52,6 +52,11 @@ const DisplayProfile = ({ user_id, navigation }) => {
   const bottomSheetRef = useRef();
   const { colorScheme } = useAppCommonDataProvider();
   const isDark = colorScheme === 'dark' || colorScheme === 'justDark';
+  const isJustDark = colorScheme === 'justDark';
+  const pageBg = isJustDark ? '#000000' : isDark ? appColors?.black || '#212121' : appColors?.white || '#FFFFFF';
+  const surfaceBg = isJustDark ? '#121212' : isDark ? '#2C2C2C' : '#FFFFFF';
+  const surfaceBorder = isJustDark ? '#262626' : isDark ? '#3A3A3A' : '#E5E7EB';
+  const placeholderBg = isJustDark ? '#1A1A1A' : isDark ? '#333333' : '#EAEAEA';
   const { t } = useLocalization();
   const [isFocus, setIsFocus] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -724,9 +729,9 @@ const DisplayProfile = ({ user_id, navigation }) => {
         scrollEventThrottle={16}
         onScroll={onScroll}
         showsVerticalScrollIndicator={false}
+        style={{ backgroundColor: pageBg }}
         contentContainerStyle={{
-          backgroundColor:
-            colorScheme === 'light' ? appColors?.white : appColors?.black,
+          backgroundColor: pageBg,
           paddingBottom: 100,
         }}
       >
@@ -773,7 +778,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
               handleOpenSheet();
             }}
           >
-            <View style={styles.profileImageContainer}>
+            <View style={[styles.profileImageContainer, { backgroundColor: isDark ? surfaceBg : '#F3F4F6' }]}>
               <Image
                 source={profilePhotoUri ? { uri: profilePhotoUri } : imagePath.demoProfile}
                 style={styles.profileImage}
@@ -854,7 +859,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
             >
               {doctorProfile?.address?.city || doctorProfile?.city || profileData?.address?.city || profileData?.city || 'N/A'}
             </Text>
-            <Text style={{ fontSize: textScale(13), fontWeight: '400', color: colorScheme === 'light' ? '#6B7280' : '#9CA3AF', marginHorizontal: 4 }}>|</Text>
+            <Text style={{ fontSize: textScale(13), fontWeight: '400', color: colorScheme === 'light' ? '#6B7280' : '#A0A0A0', marginHorizontal: 4 }}>|</Text>
             <Text
               style={{
                 fontSize: textScale(13),
@@ -975,7 +980,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
                   <Text
                     style={{
                       fontSize: textScale(13.5),
-                      color: colorScheme === 'light' ? '#6B7280' : '#9CA3AF',
+                      color: colorScheme === 'light' ? '#6B7280' : '#A0A0A0',
                       marginTop: 4,
                     }}
                   >
@@ -1042,7 +1047,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
                         style={{
                           fontSize: textScale(13),
                           fontWeight: '400',
-                          color: colorScheme === 'light' ? '#4B5563' : '#9CA3AF',
+                          color: colorScheme === 'light' ? '#4B5563' : '#A0A0A0',
                           marginBottom: 2,
                           lineHeight: 18,
                         }}
@@ -1055,7 +1060,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
                         style={{
                           fontSize: textScale(13),
                           fontWeight: '700',
-                          color: colorScheme === 'light' ? '#111827' : '#F9FAFB',
+                          color: colorScheme === 'light' ? '#111827' : '#FFFFFF',
                         }}
                       >
                         {passingYear}
@@ -1093,9 +1098,9 @@ const DisplayProfile = ({ user_id, navigation }) => {
                     height: 52,
                     borderRadius: 12,
                     overflow: 'hidden',
-                    backgroundColor: '#FFFFFF',
+                    backgroundColor: surfaceBg,
                     borderWidth: 1,
-                    borderColor: '#E5E7EB',
+                    borderColor: surfaceBorder,
                     justifyContent: 'center',
                     alignItems: 'center',
                   }}
@@ -1133,8 +1138,15 @@ const DisplayProfile = ({ user_id, navigation }) => {
                     fontSize: textScale(15),
                     fontWeight: '700',
                   }}
-                  inputSearchStyle={styles.inputSearchStyle}
+                  inputSearchStyle={[styles.inputSearchStyle, { color: isDark ? '#FFFFFF' : '#000000' }]}
                   iconStyle={styles.iconStyle}
+                  containerStyle={{
+                    backgroundColor: surfaceBg,
+                    borderColor: surfaceBorder,
+                    borderRadius: 10,
+                  }}
+                  itemTextStyle={{ color: isDark ? '#FFFFFF' : '#1F2937' }}
+                  activeColor={isDark ? '#3A3A3A' : '#F3F4F6'}
                   iconColor={clinicList.length <= 1 ? 'transparent' : appColors.pink}
                   renderRightIcon={() => (
                     <Image
@@ -1343,7 +1355,7 @@ const DisplayProfile = ({ user_id, navigation }) => {
               marginTop: 12,
               borderRadius: 12,
               overflow: 'hidden',
-              backgroundColor: '#EAEAEA',
+              backgroundColor: placeholderBg,
               position: 'relative',
             }}
           >

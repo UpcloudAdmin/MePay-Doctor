@@ -140,6 +140,7 @@ const ClinicIssue = ({ navigation }) => {
             flexDirection: "row",
             alignItems: "center",
             marginTop: 10,
+            paddingHorizontal: 16,
           }}
         >
           <TouchableOpacity
@@ -147,13 +148,14 @@ const ClinicIssue = ({ navigation }) => {
               flexDirection: "row",
               alignItems: "center",
             }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={handleSaveAndGoBack}
           >
             <Image
               source={imagePath.back}
               style={{
-                width: 24,
-                height: 24,
+                width: 28,
+                height: 28,
                 resizeMode: "contain",
                 tintColor:
                   colorScheme === "light"
@@ -170,7 +172,7 @@ const ClinicIssue = ({ navigation }) => {
               style={{
                 fontSize: textScale(28),
                 fontWeight: "600",
-                marginLeft: -10,
+                marginLeft: 6,
                 color:
                   colorScheme === "light"
                     ? appColors?.black
@@ -382,6 +384,7 @@ const ClinicIssue = ({ navigation }) => {
             )}
 
             <RightButton
+              backgroundColor="#16A34A"
               onPress={handleSaveAndGoBack}
             />
           </View>

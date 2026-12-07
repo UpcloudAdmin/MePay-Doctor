@@ -9,10 +9,23 @@ import {
 import React from "react";
 import { imagePath } from "../../utils/imagePath";
 import { FlatGrid } from "react-native-super-grid";
+import { useAppCommonDataProvider } from "../../navigation/AppCommonDataProvider";
+
+const useDocPickerTheme = () => {
+  const { colorScheme } = useAppCommonDataProvider() || {};
+  const isDark = colorScheme === "dark" || colorScheme === "justDark";
+  const isJustDark = colorScheme === "justDark";
+  return {
+    bg: isJustDark ? "#000000" : isDark ? "#1A1A1A" : "#FFFFFF",
+    text: isDark ? "#FFFFFF" : "#000000",
+    tile: isJustDark ? "#121212" : isDark ? "#2C2C2C" : "lightgrey",
+  };
+};
 
 const DocPicker = () => {
+  const theme = useDocPickerTheme();
   return (
-    <SafeAreaView style={{ flex: 1 }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }}>
       <View
         style={{
           flex: 0.2,
@@ -20,7 +33,7 @@ const DocPicker = () => {
           justifyContent: "center",
         }}
       >
-        <Text style={{ color: "#000000", fontSize: 22, fontWeight: "600" }}>
+        <Text style={{ color: theme.text, fontSize: 22, fontWeight: "600" }}>
           New Record
         </Text>
       </View>
@@ -54,11 +67,12 @@ const DocPicker = () => {
 
 export default DocPicker;
 const OptionItem = ({ icon, label, onPress }) => {
+  const theme = useDocPickerTheme();
   return (
-    <TouchableOpacity style={styles.optionItem} onPress={onPress}>
+    <TouchableOpacity style={[styles.optionItem, { backgroundColor: theme.tile }]} onPress={onPress}>
       <Image source={imagePath.plusIcon} style={styles.plusIcon} />
       <Image source={icon} style={styles.icon} />
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: theme.text }]}>{label}</Text>
     </TouchableOpacity>
   );
 };

@@ -23,6 +23,7 @@ import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
 import { openSupportEmail, putMethod } from "../../../utils/commonFunction";
 import { getClinicProfileHit } from "../../../features/clinic/clinicSlice";
 import CustomMessage from "../../../utils/CustomMessage";
+import { findClinicById, getClinicId } from "../../../utils/clinicId";
 
 const DAYS = [
   { id: "monday", label: "Monday", transKey: "monday" },
@@ -46,6 +47,15 @@ const parseInitialDays = (raw) => {
   }
   return [];
 };
+
+// Objects / ids -> list of 24-char Mongo ids (anything without an id is dropped)
+const toIdList = (arr) =>
+  (Array.isArray(arr) ? arr : [])
+    .map((item) =>
+      item && typeof item === "object" ? item._id || item.id : item
+    )
+    .filter((id) => /^[0-9a-fA-F]{24}$/.test(String(id ?? "")))
+    .map(String);
 
 const HolidaySelector = ({ navigation, route }) => {
   const dispatch = useDispatch();
@@ -105,21 +115,29 @@ const HolidaySelector = ({ navigation, route }) => {
       AppStorage.setClinicalDataHolidays(daySelect);
 
       const targetClinicId =
-        route?.params?.clinicId ||
-        route?.params?.clinic?._id ||
-        route?.params?.clinic?.id;
+        route?.params?.clinicId || getClinicId(route?.params?.clinic);
 
       if (targetClinicId) {
-        const clinicList = getClinicProfile?.data;
-        const selectedClinic = Array.isArray(clinicList)
-          ? clinicList.find(
-              (c) => c._id === targetClinicId || c.id === targetClinicId
-            )
-          : null;
+        let selectedClinic = findClinicById(getClinicProfile?.data, targetClinicId);
+        if (!selectedClinic) {
+          // Clinic list not loaded yet: fetch it, then look again
+          const fresh = await dispatch(getClinicProfileHit()).unwrap().catch(() => null);
+          selectedClinic = findClinicById(fresh, targetClinicId);
+        }
+        if (!selectedClinic) {
+          // Never claim success when nothing was saved
+          CustomMessage("Could not find this clinic. Please go back and try again.", "danger");
+          return;
+        }
 
-        if (selectedClinic) {
+        {
+          // The clinic from the server has services / issues as full objects
+          // ({ id, name, status, ... }); the server only accepts their ids back.
           const payload = {
             ...selectedClinic,
+            clinicId: targetClinicId,
+            clinicServices: toIdList(selectedClinic?.clinicServices),
+            clinicIssue: toIdList(selectedClinic?.clinicIssue),
             holidays: daySelect,
           };
           const res = await putMethod("/doctor/submit-clinic-profile", payload);
@@ -138,7 +156,8 @@ const HolidaySelector = ({ navigation, route }) => {
               res?.message || "Holidays updated successfully!",
               "success"
             );
-            dispatch(getClinicProfileHit());
+            // Wait for fresh clinic data so the previous screen shows the new holidays
+            await dispatch(getClinicProfileHit()).unwrap().catch(() => null);
             if (route?.params?.goBack) {
               route.params.goBack(daySelect);
             }

@@ -29,6 +29,7 @@ import { useAppCommonDataProvider } from "../../../navigation/AppCommonDataProvi
 import { getProfileImageSource } from "../../../utils/profileImageHelper";
 import { getAppVersion, getAppVersionSync } from "../../../utils/appVersionHelper";
 import { getTimeBasedHeaderColor } from "../../../utils/timeColorHelper";
+import { findClinicById, getClinicId } from "../../../utils/clinicId";
 
 const days = [
   "sunday",
@@ -41,6 +42,15 @@ const days = [
 ];
 
 const weekdaysList = ["monday", "tuesday", "wednesday", "thursday", "friday"];
+const displayDaysOrder = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
 
 const capitalizeFirstLetter = (text) =>
   text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
@@ -93,10 +103,10 @@ const WorkingHours = (props) => {
   const allClinics = getClinicProfile?.data || [];
   const clinicProfile = useMemo(() => {
     if (Array.isArray(allClinics)) {
+      // Only fall back to the first clinic when there is exactly one
       return (
-        allClinics.find(
-          (c) => c._id === activeClinicId || c.id === activeClinicId
-        ) || allClinics[0]
+        findClinicById(allClinics, activeClinicId) ||
+        (allClinics.length === 1 ? allClinics[0] : null)
       );
     }
     return allClinics || null;
@@ -104,7 +114,7 @@ const WorkingHours = (props) => {
 
   const otherClinics = useMemo(() => {
     return Array.isArray(allClinics)
-      ? allClinics.filter((c) => (c._id || c.id) !== activeClinicId)
+      ? allClinics.filter((c) => String(getClinicId(c)) !== String(activeClinicId))
       : [];
   }, [allClinics, activeClinicId]);
 
@@ -119,8 +129,9 @@ const WorkingHours = (props) => {
     return [];
   }, [clinicProfile?.holidays]);
 
+  // Monday first, as in the design
   const workingDays = useMemo(() => {
-    return days.filter((day) => !holidaysList.includes(day.toLowerCase()));
+    return displayDaysOrder.filter((day) => !holidaysList.includes(day.toLowerCase()));
   }, [holidaysList]);
 
   // Helpers
@@ -303,7 +314,7 @@ const WorkingHours = (props) => {
     if (!otherClinics || otherClinics.length === 0) return;
     const hoursMap = {};
     for (const oc of otherClinics) {
-      const ocId = oc._id || oc.id;
+      const ocId = getClinicId(oc);
       if (!ocId) continue;
       try {
         const res = await getApiMethod(`/doctor/get-working-hours?clinicId=${ocId}`);
@@ -747,6 +758,7 @@ const WorkingHours = (props) => {
         d2.session3 && d2.session3.start && d2.session3.end
           ? `${d2.session3.start}-${d2.session3.end}`
           : "";
+      if (!s1_1 && !s1_2 && !s1_3) return false;
       return s1_1 === s2_1 && s1_2 === s2_2 && s1_3 === s2_3;
     };
 
@@ -916,103 +928,63 @@ const WorkingHours = (props) => {
     );
   };
 
+  const screenBg = isDark ? "#000000" : "#FFFFFF";
+  const textColor = isDark ? appColors.white : "#212121";
+  const clinicTitle =
+    route?.params?.clinicName ||
+    clinicProfile?.clinicName ||
+    clinicProfile?.name ||
+    t("translation.Working_Hours") ||
+    "Working Hours";
+  const holidayGroups = groupConsecutiveHolidays(holidaysList);
+  const openHolidaySelector = () =>
+    navigation.navigate("HolidaySelector", {
+      selectedDaysss: holidaysList,
+      clinicId: activeClinicId,
+      goBack: () => {
+        dispatch(getClinicProfileHit());
+      },
+    });
+
   return (
-    <ScreenWrapper statusBarColor={effectiveHeaderColor}>
-      <View
-        style={[
-          styles.container,
-          { backgroundColor: isDark ? appColors.black : appColors.white },
-        ]}
-      >
-        {/* Top Banner Header (Theme header with visual symmetry) */}
-        <View style={{ backgroundColor: effectiveHeaderColor }}>
-          <View style={styles.headerTop}>
-            <View style={styles.headerTitleContainer}>
-              <TouchableOpacity
-                onPress={handleBackPress}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.backButton}
-              >
-                <Image source={imagePath.back} style={styles.backIcon} />
-              </TouchableOpacity>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {route?.params?.clinicName ||
-                  clinicProfile?.clinicName ||
-                  clinicProfile?.name ||
-                  "Working Hours"}
+    <ScreenWrapper statusBarColor={screenBg}>
+      <View style={[styles.container, { backgroundColor: screenBg }]}>
+        {/* Header: back + clinic name, "same for weekdays" toggle */}
+        <View style={[styles.header, { borderBottomColor: isDark ? "#3A3A3C" : "#D1D5DB" }]}>
+          <View style={{ flex: 1, marginRight: 12 }}>
+            <TouchableOpacity
+              onPress={handleBackPress}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.headerTitleRow}
+              activeOpacity={0.7}
+            >
+              <Image
+                source={imagePath.back}
+                style={[styles.backIcon, { tintColor: textColor }]}
+              />
+              <Text style={[styles.headerTitle, { color: textColor }]} numberOfLines={1}>
+                {clinicTitle}
               </Text>
-            </View>
-
-            <View style={styles.headerActions}>
-              <TouchableOpacity
-                onPress={() => navigation?.navigate("SettingScreen")}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Image source={imagePath.settings} style={styles.settingsIcon} />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() =>
-                  navigation?.navigate("TabNavigator", {
-                    screen: "Display Profile",
-                  })
-                }
-              >
-                <View style={styles.profileImageContainer}>
-                  <Image
-                    source={profileImageSource}
-                    style={styles.profileImage}
-                    resizeMode="cover"
-                    defaultSource={imagePath.demoProfile}
-                  />
-                  <View style={styles.profileStatusIndicator} />
-                </View>
-              </TouchableOpacity>
-            </View>
+            </TouchableOpacity>
+            <Text
+              style={[
+                styles.weekdaysText,
+                { color: isSwitchOn ? "#EA580C" : "#007AFF" },
+              ]}
+            >
+              {t("translation.sameForWeekdays") || "same for weekdays"}
+            </Text>
           </View>
-
-          {/* Sub-header Band: Contact us via Mail */}
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => openSupportEmail()}
-            style={{ width: "100%" }}
-          >
-            <View style={styles.contactUsBanner}>
-              <View style={styles.contactInfo}>
-                <Text style={styles.contactTitle}>
-                  {t("translation.contactUs") ||
-                    t("translation.Contact_us") ||
-                    "Contact us"}
-                </Text>
-                <Text style={styles.versionText}>{appVersion}</Text>
-              </View>
-              <View style={styles.mailIcon}>
-                <Image source={imagePath.mail} style={styles.mailImage} />
-              </View>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Switch Row Container: Same for weekdays */}
-        <View style={styles.switchRowContainer}>
-          <Text
-            style={[
-              styles.weekdaysText,
-              { color: isSwitchOn ? "#EA580C" : "#007AFF" },
-            ]}
-          >
-            {t("translation.sameForWeekdays") || "Same for weekdays"}
-          </Text>
           <Switch
             value={isSwitchOn}
             onValueChange={onToggleSwitch}
             disabled={false}
-            circleSize={28}
+            circleSize={26}
             barHeight={28}
             activeText={""}
             inActiveText={""}
             backgroundActive="#EA580C"
-            backgroundInactive="#D1D5DB"
+            backgroundInactive={isDark ? "#3A3A3C" : "#D1D5DB"}
             circleActiveColor={"white"}
             circleInActiveColor={"white"}
             innerCircleStyle={styles.innerCircleStyle}
@@ -1020,20 +992,15 @@ const WorkingHours = (props) => {
           />
         </View>
 
-        {/* Working Days Section Header with Edit / Save button */}
-        <View style={styles.sectionHeader}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: isDark ? appColors.white : "#212121" },
-            ]}
-          >
+        {/* Working Days header with Edit / Save */}
+        <View style={[styles.sectionHeader, { borderBottomColor: isDark ? "#3A3A3C" : "#E5E7EB" }]}>
+          <Text style={[styles.sectionTitle, { color: textColor }]}>
             {t("translation.workingDays") || "Working Days"}
           </Text>
           <TouchableOpacity
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={() => {
               if (isEditMode) {
-                // In edit mode, clicking Save submits the update
                 onConfirm();
               } else {
                 setIsEditMode(true);
@@ -1048,7 +1015,6 @@ const WorkingHours = (props) => {
           </TouchableOpacity>
         </View>
 
-        {/* Scrollable Working Days List */}
         <ScrollView
           style={styles.workingDaysScrollView}
           contentContainerStyle={styles.workingDaysScrollContent}
@@ -1059,34 +1025,34 @@ const WorkingHours = (props) => {
           )}
         </ScrollView>
 
-        {/* Fixed Holidays Section at the Bottom */}
+        {/* Holidays, fixed at the bottom. Tap to change. */}
         <View
           style={[
             styles.bottomFixedHolidays,
-            { backgroundColor: isDark ? appColors.black : appColors.white },
+            {
+              backgroundColor: screenBg,
+              borderTopColor: isDark ? "#3A3A3C" : "#D1D5DB",
+            },
           ]}
         >
-          <View style={styles.sectionHeader}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                { color: isDark ? appColors.white : "#212121" },
-              ]}
-            >
+          <View style={[styles.sectionHeader, { borderBottomColor: isDark ? "#3A3A3C" : "#E5E7EB" }]}>
+            <Text style={[styles.sectionTitle, { color: textColor }]}>
               {t("translation.holidays") || "Holidays"}
             </Text>
           </View>
-          <View style={styles.holidaysContainer}>
-            {groupConsecutiveHolidays(holidaysList).length > 0 ? (
-              groupConsecutiveHolidays(holidaysList).map((holidayLabel, idx) => (
+          <TouchableOpacity
+            style={styles.holidaysContainer}
+            onPress={openHolidaySelector}
+            activeOpacity={0.7}
+          >
+            {holidayGroups.length > 0 ? (
+              holidayGroups.map((holidayLabel, idx) => (
                 <View style={styles.holidayRow} key={idx}>
-                  <Text
-                    style={[
-                      styles.holidayText,
-                      { color: isDark ? appColors.white : "#212121" },
-                    ]}
-                  >
-                    {translateDayName(holidayLabel)}
+                  <Text style={[styles.holidayText, { color: textColor }]}>
+                    {holidayLabel
+                      .split(" - ")
+                      .map((d) => translateDayName(d))
+                      .join(" - ")}
                   </Text>
                   <Text style={styles.closedText}>
                     {t("translation.closed") || "Closed"}
@@ -1094,32 +1060,23 @@ const WorkingHours = (props) => {
                 </View>
               ))
             ) : (
-              <TouchableOpacity
-                style={{ paddingVertical: 18, alignItems: "center" }}
-                onPress={() =>
-                  navigation.navigate("HolidaySelector", {
-                    selectedDaysss: holidaysList,
-                    clinicId: activeClinicId,
-                    goBack: () => {
-                      dispatch(getClinicProfileHit());
-                    },
-                  })
-                }
-                activeOpacity={0.7}
-              >
+              <View style={{ paddingVertical: 18, alignItems: "center" }}>
                 <Text style={styles.declareHolidayText}>
                   {t("translation.tapToDeclareHoliday") ||
                     "Tap to declare a holiday"}
                 </Text>
-              </TouchableOpacity>
+              </View>
             )}
-          </View>
+          </TouchableOpacity>
         </View>
       </View>
 
       {/* Session Time Picker Modal */}
       <SessionModal
         isVisible={isVisible}
+        title={clinicTitle}
+        subtitle={daySelect ? translateDayName(daySelect) : ""}
+        isDark={isDark}
         setVisible={() => {
           setVisible(false);
           setSelectedSlot(null);
@@ -1299,13 +1256,19 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: appColors.white,
   },
-  headerTop: {
+  header: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: 5,
-    height: 64,
-    paddingHorizontal: 16,
+    justifyContent: "space-between",
+    paddingLeft: 12,
+    paddingRight: 25,
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  headerTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   headerTitleContainer: {
     flexDirection: "row",
@@ -1318,17 +1281,15 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   backIcon: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
     resizeMode: "contain",
-    tintColor: "#FFFFFF",
   },
   headerTitle: {
-    fontSize: textScale(20),
-    color: "#FFFFFF",
+    fontSize: textScale(18),
     fontWeight: "700",
-    lineHeight: textScale(28),
-    flex: 1,
+    marginLeft: 4,
+    flexShrink: 1,
   },
   headerActions: {
     flexDirection: "row",
@@ -1410,19 +1371,18 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   weekdaysText: {
-    color: "#EA580C",
-    fontSize: textScale(16),
+    fontSize: textScale(13),
     fontWeight: "600",
+    marginLeft: 30,
+    marginTop: 2,
   },
   innerCircleStyle: {
     alignItems: "center",
     justifyContent: "center",
   },
   sectionHeader: {
-    borderTopWidth: 1,
     borderBottomWidth: 1,
     borderBottomColor: "#E5E7EB",
-    borderTopColor: "#E5E7EB",
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -1497,7 +1457,7 @@ const styles = StyleSheet.create({
   },
   bottomFixedHolidays: {
     paddingBottom: Platform.OS === "ios" ? 34 : 20,
-    borderTopWidth: 0,
+    borderTopWidth: 1,
   },
   holidaysContainer: {
     paddingBottom: 10,

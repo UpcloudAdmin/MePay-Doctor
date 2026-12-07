@@ -122,7 +122,9 @@ export const sendEmailOtpHit = createAsyncThunk(
       }
 
       const errorMsg = response?.message || response?.data?.message || 'Failed to send OTP';
-      CustomMessage(errorMsg, 'danger');
+      if (!/already your email/i.test(String(errorMsg))) {
+        CustomMessage(errorMsg, 'danger');
+      }
       return rejectWithValue(errorMsg);
     } catch (err) {
       console.log('❌ API ERROR:', err);
@@ -234,18 +236,25 @@ export const SubmitProfileHit = createAsyncThunk(
         CustomMessage(response?.message || 'Profile updated successfully!', 'success');
         return response;
       } else {
-        CustomMessage(response?.data?.message, 'danger');
-        return rejectWithValue(response?.data?.message);
+        // putMethod returns the server's error body ({ status, statusCode, message }) as-is
+        const errorMsg =
+          response?.message || response?.data?.message || response?.error || 'Failed to update profile';
+        console.log('❌ SUBMIT PROFILE ERROR:', JSON.stringify(response, null, 2));
+        CustomMessage(errorMsg, 'danger');
+        return rejectWithValue({ message: errorMsg, response });
       }
     } catch (err) {
-      return rejectWithValue(err?.response?.data?.message || err.message);
+      const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update profile';
+      return rejectWithValue({ message: errorMsg });
     }
   },
 );
 
 export const updateContactHit = createAsyncThunk(
   'profile/updateContact',
-  async (payload, { rejectWithValue }) => {
+  async (rawPayload, { rejectWithValue }) => {
+    // silent: true -> no success / error popups (used for background syncs)
+    const { silent = false, ...payload } = rawPayload || {};
     try {
       console.log('==========================================');
       console.log('🚀 API ENDPOINT: PUT /doctor/update-contact');
@@ -262,26 +271,43 @@ export const updateContactHit = createAsyncThunk(
         response?.statusCode !== 500;
 
       if (isSuccess) {
-        CustomMessage(response?.message || 'Contact updated successfully!', 'success');
+        if (!silent) CustomMessage(response?.message || 'Contact updated successfully!', 'success');
         return response;
       }
 
       const errorMsg = response?.message || response?.data?.message || 'Failed to update contact';
-      CustomMessage(errorMsg, 'danger');
+      if (!silent) CustomMessage(errorMsg, 'danger');
       return rejectWithValue(errorMsg);
     } catch (err) {
       console.log('❌ UPDATE CONTACT API ERROR:', err);
       const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update contact';
-      CustomMessage(errorMsg, 'danger');
+      if (!silent) CustomMessage(errorMsg, 'danger');
       return rejectWithValue(errorMsg);
     }
   },
 );
 
-export const ProfilePercentage = createAsyncThunk('profile/percentage', async () => {
-  const response = await getApiMethod('/doctor/profile-completion-percentage');
-  return response.data;
-});
+export const ProfilePercentage = createAsyncThunk(
+  'profile/percentage',
+  async (options = {}, { rejectWithValue }) => {
+    try {
+      const response = await getApiMethod('/doctor/profile-completion-percentage', options);
+      if (
+        !response ||
+        response?.isAxiosError ||
+        response instanceof Error ||
+        (response?.statusCode && response.statusCode >= 400) ||
+        response?.status === 'fail' ||
+        response?.status === 'error'
+      ) {
+        return rejectWithValue(response?.message || 'Failed to fetch profile completion percentage');
+      }
+      return response?.data ?? response;
+    } catch (error) {
+      return rejectWithValue(error?.response?.data?.message || error?.message || 'Failed to fetch profile completion percentage');
+    }
+  },
+);
 
 export const uploadDisplayPhotos = createAsyncThunk(
   'profile/uploadPhotos',
@@ -336,6 +362,21 @@ export const getDoctorQRCodeHit = createAsyncThunk(
       console.log('==========================================');
       const response = await getApiMethod('/doctor/qr-code', options);
       console.log('✅ DOCTOR QR CODE API RESPONSE:', JSON.stringify(response, null, 2));
+
+      if (
+        !response ||
+        response?.isAxiosError ||
+        response instanceof Error ||
+        (response?.statusCode && response.statusCode >= 400) ||
+        response?.status === 'fail' ||
+        response?.status === 'error'
+      ) {
+        const errMsg =
+          response?.message ||
+          response?.data?.message ||
+          'Failed to fetch QR code';
+        return rejectWithValue(errMsg);
+      }
 
       if (response?.status === 'success' || response?.statusCode === 200) {
         return response?.data || response;
@@ -483,6 +524,33 @@ const profileSlice = createSlice({
           state.accountsSetting.data.verified.mobile = true;
         } else if (type === 'email') {
           state.accountsSetting.data.verified.email = true;
+        }
+      })
+      .addCase(verifyEmailOtpHit.fulfilled, (state, action) => {
+        const verifiedEmail = action.meta?.arg?.email;
+        if (!state.accountsSetting) {
+          state.accountsSetting = { isLoading: false, data: {}, isError: false };
+        }
+        if (!state.accountsSetting.data) {
+          state.accountsSetting.data = {};
+        }
+        if (!state.accountsSetting.data.verified) {
+          state.accountsSetting.data.verified = {};
+        }
+        state.accountsSetting.data.verified.email = true;
+        if (verifiedEmail) {
+          state.accountsSetting.data.email = verifiedEmail;
+        }
+        const profileData = state.profile?.data;
+        const target = Array.isArray(profileData) ? profileData[0] : profileData;
+        if (target && typeof target === 'object') {
+          if (!target.verified || typeof target.verified !== 'object') {
+            target.verified = {};
+          }
+          target.verified.email = true;
+          if (verifiedEmail) {
+            target.email = verifiedEmail;
+          }
         }
       });
 

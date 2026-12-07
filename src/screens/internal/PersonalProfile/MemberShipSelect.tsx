@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import ScreenWrapper from '../../../components/ScreenWrapper';
 import { imagePath } from '../../../utils/imagePath';
 import { appColors } from '../../../utils/appColors';
@@ -31,7 +31,27 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
   const { t } = useLocalization();
   const { setMembership, memberShip, colorScheme } = useAppCommonDataProvider();
   const dispatch = useDispatch();
-  const [selectedList, setSelectedList] = useState<string[]>([]);
+  // Memberships the Personal Profile screen passed in (dispatch(addMembership(...)) before navigating)
+  const reduxMembershipList = useSelector((state: any) => state?.doctor?.membershipList || []);
+
+  const toName = (m: any): string => {
+    if (m && typeof m === 'object') {
+      return String(m?.name || m?.label || m?.value || m?.title || '').trim();
+    }
+    return m === undefined || m === null ? '' : String(m).trim();
+  };
+
+  // Start with everything already selected (redux first, context as fallback) so
+  // picking a new one adds to the list instead of replacing it.
+  const [selectedList, setSelectedList] = useState<string[]>(() => {
+    const source =
+      Array.isArray(reduxMembershipList) && reduxMembershipList.length > 0
+        ? reduxMembershipList
+        : Array.isArray(memberShip)
+        ? memberShip
+        : [];
+    return Array.from(new Set(source.map(toName))).filter(Boolean);
+  });
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [changes, setChanges] = useState(false);
 
@@ -46,22 +66,8 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
     }, [dispatch]),
   );
 
-  useEffect(() => {
-    if (Array.isArray(memberShip) && memberShip.length > 0) {
-      const uniqueList = Array.from(new Set(memberShip.map((m: any) => String(m).trim()))).filter(Boolean);
-      setSelectedList(uniqueList);
-    }
-  }, [memberShip]);
 
-  useEffect(() => {
-    if (setMembership && typeof setMembership === 'function') {
-      (setMembership as (val: any) => void)(selectedList);
-    }
-  }, [selectedList, setMembership]);
-
-  // Filter available memberships based on search query and already selected items
-  const getAvailableMemberships = () => {
-    let rawData: any[] = [];
+  const getMembershipCandidates = (): any[] => {
     const candidates = [
       membershipState,
       membershipState?.data,
@@ -77,10 +83,15 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
 
     for (const cand of candidates) {
       if (Array.isArray(cand) && cand.length > 0) {
-        rawData = cand;
-        break;
+        return cand;
       }
     }
+    return [];
+  };
+
+  // Filter available memberships based on search query and already selected items
+  const getAvailableMemberships = () => {
+    const rawData = getMembershipCandidates();
 
     const available: { label: string; value: string }[] = [];
     const seenNames = new Set<string>();
@@ -133,8 +144,7 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
           {
             text: 'OK',
             onPress: () => {
-              dispatch(addMembership(selectedList));
-              navigation?.goBack();
+              handleSave();
             },
           },
         ],
@@ -146,9 +156,33 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
   };
 
   const handleSave = () => {
-    dispatch(addMembership(selectedList));
+    const idByName = new Map<string, string>();
+    const registerItems = (items: any[]) => {
+      if (!Array.isArray(items)) return;
+      items.forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+        const name = toName(item);
+        const id = item?.id || item?._id || item?.dropdownId;
+        if (name && id) {
+          idByName.set(name.toLowerCase(), String(id).trim());
+        }
+      });
+    };
+
+    registerItems(reduxMembershipList);
+    registerItems(memberShip);
+    registerItems(getMembershipCandidates());
+
+    // Keep { id, name } objects when an ID is known so PersonalProfile can send ObjectIds reliably.
+    const resolvedSelection = selectedList.map((name) => {
+      const cleanName = String(name).trim();
+      const matchedId = idByName.get(cleanName.toLowerCase());
+      return matchedId ? { id: matchedId, name: cleanName } : cleanName;
+    });
+
+    dispatch(addMembership(resolvedSelection));
     if (setMembership && typeof setMembership === 'function') {
-      (setMembership as (val: any) => void)(selectedList);
+      (setMembership as (val: any) => void)(resolvedSelection);
     }
     navigation?.goBack();
   };
@@ -309,8 +343,7 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
                       <TouchableOpacity
                         onPress={() => {
                           setChanges(true);
-                          const filtered = selectedList?.filter(itm => itm !== item);
-                          setSelectedList(filtered);
+                          setSelectedList(prev => prev.filter(itm => itm !== item));
                         }}
                         style={styles.selectedItem}
                       >
@@ -370,7 +403,9 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
                     <TouchableOpacity
                       onPress={() => {
                         setChanges(true);
-                        setSelectedList([...selectedList, item?.value]);
+                        setSelectedList(prev =>
+                          prev.includes(item?.value) ? prev : [...prev, item?.value],
+                        );
                       }}
                       style={[
                         styles.availableItem,
@@ -412,9 +447,9 @@ const MembershipSelect = ({ navigation }: { navigation: NavigationProp }) => {
         </View>
 
         {/* Save button shown at bottom when items are selected */}
-        {selectedList && selectedList.length > 0 && (
+        {((selectedList && selectedList.length > 0) || changes) && (
           <View style={styles.saveButtonContainer}>
-            <RightButton title="Save" onPress={handleSave} />
+            <RightButton title="Save" onPress={handleSave} backgroundColor="#22C55E" />
           </View>
         )}
       </View>

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { Platform, StatusBar, StyleSheet, useColorScheme } from 'react-native';
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { Platform, StatusBar, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Toast from 'react-native-toast-message';
@@ -11,15 +11,45 @@ import { PersistGate } from 'redux-persist/integration/react';
 // ─── New architecture imports ──────────────────────────────
 import { store, persistor } from './src/app/store';
 import { RootNavigator } from './src/navigation';
-import { AppCommonDataProvider } from './src/navigation/AppCommonDataProvider';
+import { AppCommonDataProvider, useAppCommonDataProvider } from './src/navigation/AppCommonDataProvider';
 import { AppProvider } from './src/providers/AppProvider';
 import NotificationService from './src/services/firebase/notifications';
 import FCMTokenHelper from './src/utils/fcmTokenHelper';
 import GlobalAlertModal from './src/components/GlobalAlertModal';
 import GlobalLoader from './src/components/customLoader/GlobalLoader';
+import { checkForAppUpdate } from './src/utils/appUpdateHelper';
+
+// Navigation + status bar follow the theme chosen inside the app (Light / Night / Dark),
+// so screens without their own background never flash white in dark mode.
+function ThemedNavigation() {
+  const { colorScheme } = useAppCommonDataProvider();
+  const isDark = colorScheme === 'dark' || colorScheme === 'justDark';
+  const isJustDark = colorScheme === 'justDark';
+
+  const navTheme = React.useMemo(() => {
+    if (!isDark) return DefaultTheme;
+    const bg = isJustDark ? '#000000' : '#1A1A1A';
+    const card = isJustDark ? '#121212' : '#2C2C2C';
+    return {
+      ...DarkTheme,
+      colors: { ...DarkTheme.colors, background: bg, card, border: card },
+    };
+  }, [isDark, isJustDark]);
+
+  return (
+    <>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={isDark ? '#000' : '#fff'}
+      />
+      <NavigationContainer theme={navTheme}>
+        <RootNavigator />
+      </NavigationContainer>
+    </>
+  );
+}
 
 function App() {
-  const isDarkMode = useColorScheme() === 'dark';
 
   useEffect(() => {
     const initializeApp = async () => {
@@ -51,7 +81,17 @@ function App() {
     };
 
     initializeApp();
-    return () => { NotificationService.cleanup(); };
+
+    // Auto update: look for a newer store version shortly after launch.
+    // Silent: only prompts when an update exists. Skipped in debug builds.
+    const updateTimer = __DEV__
+      ? null
+      : setTimeout(() => { checkForAppUpdate({ silent: true }); }, 3000);
+
+    return () => {
+      if (updateTimer) clearTimeout(updateTimer);
+      NotificationService.cleanup();
+    };
   }, []);
 
   return (
@@ -61,13 +101,7 @@ function App() {
           <GestureHandlerRootView style={styles.container}>
             <SafeAreaProvider>
               <AppCommonDataProvider>
-                <StatusBar
-                  barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-                  backgroundColor={isDarkMode ? '#000' : '#fff'}
-                />
-                <NavigationContainer>
-                  <RootNavigator />
-                </NavigationContainer>
+                <ThemedNavigation />
                 <GlobalAlertModal />
                 <GlobalLoader />
                 <Toast />

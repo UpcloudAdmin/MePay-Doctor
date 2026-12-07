@@ -106,19 +106,28 @@ const SelectSpecial = ({ navigation }) => {
     }
   };
 
-  const handleSave = () => {
+  const commitSpeciality = () => {
     if (speciality && speciality.length > 0) {
       dispatch(addSpecialty(speciality));
       dispatch(updateProfileDraft({ specialtyList: speciality }));
     }
+  };
+
+  // "Done" in edit mode: keep the screen open and show the overview
+  const handleSave = () => {
+    commitSpeciality();
     setViewMode("overview");
   };
 
+  // "Save" in search mode: hand every selected speciality to the profile and go back
+  const handleSaveAndClose = () => {
+    if (!speciality || speciality.length === 0) return;
+    commitSpeciality();
+    navigation?.goBack();
+  };
+
   const handleBackToProfile = () => {
-    if (speciality && speciality.length > 0) {
-      dispatch(addSpecialty(speciality));
-      dispatch(updateProfileDraft({ specialtyList: speciality }));
-    }
+    commitSpeciality();
     navigation?.goBack();
   };
 
@@ -387,7 +396,7 @@ const SelectSpecial = ({ navigation }) => {
             {/* Save button shown at bottom only when items are selected */}
             {speciality && speciality.length > 0 && (
               <View style={styles.saveButtonContainer}>
-                <TouchableOpacity activeOpacity={0.8} onPress={handleSave} style={styles.saveButton}>
+                <TouchableOpacity activeOpacity={0.8} onPress={handleSaveAndClose} style={styles.saveButton}>
                   <Text style={styles.saveButtonText}>Save</Text>
                 </TouchableOpacity>
               </View>
@@ -563,7 +572,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   saveButton: {
-    backgroundColor: "#A2E8B2",
+    backgroundColor: "#22C55E",
     height: 48,
     borderRadius: 10,
     justifyContent: "center",

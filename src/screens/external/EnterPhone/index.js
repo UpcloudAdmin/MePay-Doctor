@@ -14,14 +14,14 @@ const EnterPhone = ({navigation}) => {
   const [number, setNumber] = useState('');
   return (
     <ScreenWrapper
-      statusBarColor={colorScheme === "light" ? appColors?.white : "black"}
+      statusBarColor={colorScheme === "light" ? appColors?.white : appColors?.black}
     >
       <View
         style={{
           flex: 1,
           paddingHorizontal: "7%",
           paddingTop: "15%",
-          backgroundColor: colorScheme === "light" ? appColors?.white : "black",
+          backgroundColor: colorScheme === "light" ? appColors?.white : appColors.black,
         }}
       >
         <View style={{ flex: 0.25, flexDirection: "row" }}>
